@@ -52,8 +52,8 @@ class ScannerGuard
     /** @var array<class-string, bool> see hasTable() */
     protected array $tables = [];
 
-    /** See agentsCanUpdate(). */
-    protected ?bool $hasAgentUpdate = null;
+    /** @var array<string, bool> see hasAgentColumn() */
+    protected array $agentColumns = [];
 
     public function cache(): Repository
     {
@@ -224,8 +224,29 @@ class ScannerGuard
      */
     public function agentsCanUpdate(): bool
     {
-        return $this->hasAgentUpdate ??= $this->hasTable(ScannerGuardAgent::class)
-            && rescue(fn (): bool => Schema::hasColumn((new ScannerGuardAgent)->getTable(), 'update_to'), false, report: false);
+        return $this->hasAgentColumn('update_to');
+    }
+
+    /**
+     * Whether scanner_guard_agents has $column (an optional migration ran), once per process.
+     */
+    public function hasAgentColumn(string $column): bool
+    {
+        return $this->agentColumns[$column] ??= $this->hasTable(ScannerGuardAgent::class)
+            && rescue(fn (): bool => Schema::hasColumn((new ScannerGuardAgent)->getTable(), $column), false, report: false);
+    }
+
+    /**
+     * Stores the address an agent's request came from as its public IP (the
+     * add_public_ip migration): behind a NAT the server only knows its
+     * internal addresses. Needs the app's trusted proxies set when the
+     * central app sits behind a CDN or load balancer, or this is the proxy's.
+     */
+    public function recordAgentPublicIp(ScannerGuardAgent $agent, ?string $ip): void
+    {
+        if ($ip !== null && $this->hasAgentColumn('public_ip') && filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+            $agent->update(['public_ip' => $this->canonicalIp($ip)]);
+        }
     }
 
     /**

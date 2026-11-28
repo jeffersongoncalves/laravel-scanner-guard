@@ -68,6 +68,8 @@ class RecordAgentHeartbeatController
             'last_seen_at' => now(),
         ]);
 
+        $scannerGuard->recordAgentPublicIp($agent, $request->ip());
+
         // Only after the add_update migration. Done once the agent runs the release.
         if ($scannerGuard->agentsCanUpdate()) {
             $agent->update([

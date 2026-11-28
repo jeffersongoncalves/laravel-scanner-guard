@@ -1,0 +1,24 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            // The address the agent's requests come from: its public IP behind a NAT,
+            // where the server only knows its internal ones.
+            $table->string('public_ip', 45)->nullable()->after('addresses');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            $table->dropColumn('public_ip');
+        });
+    }
+};

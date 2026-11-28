@@ -30,6 +30,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $snapshot_at collected_at of the newest snapshot received
  * @property Carbon|null $inventory_at collected_at of the snapshot the inventory comes from
  * @property list<string>|null $addresses
+ * @property string|null $public_ip where its requests come from (its public IP behind a NAT)
  * @property list<string>|null $rules
  * @property int $active_bans
  * @property Carbon|null $started_at
@@ -62,6 +63,7 @@ class ScannerGuardAgent extends Model
         'snapshot_at',
         'inventory_at',
         'addresses',
+        'public_ip',
         'rules',
         'active_bans',
         'started_at',

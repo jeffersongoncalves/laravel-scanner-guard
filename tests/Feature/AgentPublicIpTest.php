@@ -1,0 +1,54 @@
+<?php
+
+declare(strict_types=1);
+
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgent;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDependency;
+use JeffersonGoncalves\ScannerGuard\ScannerGuard;
+use JeffersonGoncalves\ScannerGuard\ScannerGuardServiceProvider;
+use JeffersonGoncalves\ScannerGuard\Topology;
+
+beforeEach(function () {
+    config(['scanner-guard.http.server.enabled' => true, 'scanner-guard.http.secret' => 'shared-secret']);
+    (new ScannerGuardServiceProvider(app()))->packageBooted();
+});
+
+function heartbeatFrom(string $remoteAddr, string $source = 'nat-01')
+{
+    $timestamp = (string) now()->timestamp;
+    $body = json_encode(['source' => $source, 'version' => '2.14.0', 'rules' => [], 'active_bans' => 0, 'addresses' => ['10.0.0.5']], JSON_THROW_ON_ERROR);
+
+    return test()->call('POST', '/scanner-guard/bans/heartbeat', [], [], [], [
+        'REMOTE_ADDR' => $remoteAddr,
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_ACCEPT' => 'application/json',
+        'HTTP_X_TIMESTAMP' => $timestamp,
+        'HTTP_X_SIGNATURE' => app(ScannerGuard::class)->sign($timestamp, $body, 'shared-secret'),
+    ], $body);
+}
+
+it('stores where the agent heartbeats come from as its public IP', function () {
+    heartbeatFrom('203.0.113.7')->assertNoContent();
+
+    $agent = ScannerGuardAgent::query()->sole();
+    expect($agent->public_ip)->toBe('203.0.113.7')
+        ->and($agent->addresses)->toBe(['10.0.0.5']);
+
+    // It follows the agent when it moves.
+    $this->travel(1)->minutes();
+    heartbeatFrom('2001:0db8::0007')->assertNoContent();
+    expect($agent->refresh()->public_ip)->toBe('2001:db8::7');
+});
+
+it('resolves dependencies that point to a server by its public IP', function () {
+    heartbeatFrom('203.0.113.7', 'db-01')->assertNoContent();
+    normalize('db-01', ['host' => ['hostname' => 'db-01', 'ips' => ['10.0.0.5']]]);
+    normalize('app-01', ['dependencies' => [['from' => 'shop.test', 'to_ip' => '203.0.113.7', 'to_port' => 3306, 'kind' => 'mysql']]]);
+
+    $db = ScannerGuardAgent::query()->where('source', 'db-01')->sole();
+    expect(ScannerGuardAgentDependency::query()->sole()->target_agent_id)->toBe($db->id);
+
+    $node = collect(app(Topology::class)->build()['nodes'])->firstWhere('id', 'db-01');
+    expect($node['public_ip'])->toBe('203.0.113.7')
+        ->and($node['ips'])->toBe(['10.0.0.5']);
+});
