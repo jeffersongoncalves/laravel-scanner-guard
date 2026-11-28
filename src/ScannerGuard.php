@@ -26,6 +26,8 @@ use JeffersonGoncalves\ScannerGuard\Jobs\SyncDenylist;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgent;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDiagnosis;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentEvent;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFinding;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFindingHistory;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentMetric;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentNginxRule;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentRule;
@@ -253,7 +255,8 @@ class ScannerGuard
             $agent->update(['egress_ip' => $this->canonicalIp($ip)]);
         }
 
-        $configured = $this->configuredPublicIps($agent->source);
+        $set = $this->hasAgentColumn('public_ips') ? $this->validIps($agent->public_ips ?? []) : [];
+        $configured = $set !== [] ? $set : $this->configuredPublicIps($agent->source);
 
         if ($configured !== null) {
             if ($this->hasAgentColumn('public_ip')) {
@@ -269,14 +272,55 @@ class ScannerGuard
     }
 
     /**
-     * Every public IP a server answers on: its inventory.public_ips entry (one
-     * IP or a list), or else the one stored from its requests.
+     * Every public IP a server answers on: the ones set in the panel (its
+     * public_ips column, $set), else its inventory.public_ips entry (one IP or
+     * a list), else the one stored from its requests.
      *
+     * @param  iterable<mixed>|null  $set
      * @return list<string>
      */
-    public function agentPublicIps(string $source, ?string $stored): array
+    public function agentPublicIps(string $source, ?string $stored, ?iterable $set = null): array
     {
-        return $this->configuredPublicIps($source) ?? ($stored !== null ? [$stored] : []);
+        $set = $this->validIps($set ?? []);
+
+        return $set !== [] ? $set : ($this->configuredPublicIps($source) ?? ($stored !== null ? [$stored] : []));
+    }
+
+    /**
+     * The valid IPs among $ips, canonical, in order, without duplicates.
+     *
+     * @param  iterable<mixed>  $ips
+     * @return list<string>
+     */
+    public function validIps(iterable $ips): array
+    {
+        $valid = [];
+        foreach ($ips as $ip) {
+            if (is_string($ip) && filter_var(trim($ip), FILTER_VALIDATE_IP) !== false) {
+                $valid[] = $this->canonicalIp(trim($ip));
+            }
+        }
+
+        return array_values(array_unique($valid));
+    }
+
+    /**
+     * Posts a finding a server didn't have to inventory.alerts.webhook, when
+     * set and the finding is of one of inventory.alerts.severities. A failed
+     * post is reported, never thrown: the snapshot is stored either way.
+     */
+    public function alertFinding(ScannerGuardAgent $agent, ScannerGuardAgentFindingHistory $finding): void
+    {
+        $url = config('scanner-guard.inventory.alerts.webhook');
+
+        if (! is_string($url) || $url === '' || ! in_array($finding->severity, (array) config('scanner-guard.inventory.alerts.severities', ScannerGuardAgentFinding::SEVERE), true)) {
+            return;
+        }
+
+        $server = $agent->hostname !== null && $agent->hostname !== $agent->source ? "{$agent->source} ({$agent->hostname})" : $agent->source;
+        $text = Str::limit(strtoupper($finding->severity)." · {$server}: {$finding->title} [{$finding->key}]", 1900);
+
+        rescue(fn () => Http::timeout(5)->post($url, ['content' => $text, 'text' => $text])->throw());
     }
 
     /**
@@ -293,14 +337,7 @@ class ScannerGuard
             return null;
         }
 
-        $ips = [];
-        foreach ((array) $overrides[$source] as $ip) {
-            if (is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP) !== false) {
-                $ips[] = $this->canonicalIp($ip);
-            }
-        }
-
-        return array_values(array_unique($ips));
+        return $this->validIps((array) $overrides[$source]);
     }
 
     /**
