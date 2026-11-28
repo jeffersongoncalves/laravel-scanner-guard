@@ -57,6 +57,22 @@ it('keeps the public IP set for the source over the shared NAT address', functio
         ->toBe(['bad' => null, 'nat-01' => '198.51.100.10', 'nat-02' => '203.0.113.7', 'unset' => null]);
 });
 
+it('keeps where the requests come from as the egress IP, next to the public one', function () {
+    config(['scanner-guard.inventory.public_ips' => ['nat-01' => '198.51.100.10']]);
+
+    heartbeatFrom('203.0.113.7')->assertNoContent();
+    heartbeatFrom('203.0.113.7', 'nat-02')->assertNoContent();
+
+    $agents = ScannerGuardAgent::query()->orderBy('source')->get()->keyBy('source');
+    expect([$agents['nat-01']->public_ip, $agents['nat-01']->egress_ip])->toBe(['198.51.100.10', '203.0.113.7'])
+        ->and([$agents['nat-02']->public_ip, $agents['nat-02']->egress_ip])->toBe(['203.0.113.7', '203.0.113.7']);
+
+    // The map only lists servers that sent a snapshot.
+    normalize('nat-01', ['host' => ['hostname' => 'nat-01', 'ips' => ['10.0.0.5']]]);
+    $node = collect(app(Topology::class)->build()['nodes'])->firstWhere('id', 'nat-01');
+    expect([$node['public_ip'], $node['egress_ip']])->toBe(['198.51.100.10', '203.0.113.7']);
+});
+
 it('resolves dependencies that point to a server by its public IP', function () {
     heartbeatFrom('203.0.113.7', 'db-01')->assertNoContent();
     normalize('db-01', ['host' => ['hostname' => 'db-01', 'ips' => ['10.0.0.5']]]);
