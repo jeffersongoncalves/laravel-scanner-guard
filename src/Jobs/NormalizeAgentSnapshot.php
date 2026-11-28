@@ -11,13 +11,16 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use JeffersonGoncalves\ScannerGuard\Events\AgentFindingOpened;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgent;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDependency;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFinding;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFindingHistory;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentIp;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentService;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentSnapshot;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentSystem;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardFindingMute;
 use JeffersonGoncalves\ScannerGuard\ScannerGuard;
 use Symfony\Component\HttpFoundation\IpUtils;
 
@@ -38,6 +41,9 @@ class NormalizeAgentSnapshot implements ShouldQueue
 
     private const CHUNK = 500;
 
+    /** @var list<ScannerGuardAgentFindingHistory> findings the server didn't have, alerted after the commit */
+    protected array $opened = [];
+
     public function __construct(public int $snapshotId) {}
 
     public function handle(ScannerGuard $scannerGuard): void
@@ -48,15 +54,23 @@ class NormalizeAgentSnapshot implements ShouldQueue
             return; // pruned (or its agent deleted) before the job ran
         }
 
-        DB::transaction(function () use ($snapshot, $scannerGuard): void {
+        $this->opened = [];
+        $agent = DB::transaction(function () use ($snapshot, $scannerGuard): ?ScannerGuardAgent {
             $agent = ScannerGuardAgent::query()->lockForUpdate()->find($snapshot->agent_id);
 
             if ($agent === null || ($agent->inventory_at !== null && $snapshot->collected_at->lt($agent->inventory_at))) {
-                return;
+                return null;
             }
 
             $this->replace($agent, $snapshot, $scannerGuard);
+
+            return $agent;
         });
+
+        foreach ($agent !== null ? $this->opened : [] as $finding) {
+            AgentFindingOpened::dispatch($agent, $finding);
+            $scannerGuard->alertFinding($agent, $finding);
+        }
 
         // One resolution at a time, each reading the owners after its own commit:
         // the last to run sees every server's IPs, so a slower worker can't
@@ -122,10 +136,18 @@ class NormalizeAgentSnapshot implements ShouldQueue
         $firstSeen = ScannerGuardAgentFinding::query()->where('agent_id', $id)->toBase()->pluck('first_seen_at', 'key')->all();
         $collectedAt = $snapshot->collected_at;
 
-        // inventory.ignore_findings: what you decided to live with never shows up.
+        // inventory.ignore_findings and the active mutes of the panel: what you decided to live with never shows up.
         $ignore = (array) config('scanner-guard.inventory.ignore_findings', []);
-        $ignored = array_values(array_merge((array) ($ignore['*'] ?? []), (array) ($ignore[$agent->source] ?? [])));
+        $ignored = array_values(array_merge(
+            (array) ($ignore['*'] ?? []),
+            (array) ($ignore[$agent->source] ?? []),
+            $scannerGuard->hasTable(ScannerGuardFindingMute::class) ? ScannerGuardFindingMute::patternsFor($agent->source) : [],
+        ));
         $findings = array_values(array_filter((array) $data['findings'], fn (array $f): bool => $ignored === [] || ! Str::is($ignored, (string) $f['id'])));
+
+        if ($scannerGuard->hasTable(ScannerGuardAgentFindingHistory::class)) {
+            $this->recordHistory($agent, $findings, $collectedAt);
+        }
 
         $this->put(ScannerGuardAgentFinding::class, $id, array_map(fn (array $f): array => [
             'key' => $f['id'],
@@ -134,6 +156,48 @@ class NormalizeAgentSnapshot implements ShouldQueue
             'evidence' => $f['evidence'] ?? null,
             'first_seen_at' => (isset($firstSeen[$f['id']]) ? Carbon::parse($firstSeen[$f['id']])->min($collectedAt) : $collectedAt)->format('Y-m-d H:i:s'),
         ], $findings));
+    }
+
+    /**
+     * Opens a history row for each finding the server didn't have and closes
+     * the ones it no longer has. A new one is news (opened, alerted after the
+     * commit) unless the server had no history yet: what it had when it
+     * started reporting, or when the history table came, isn't.
+     *
+     * @param  list<array<string, mixed>>  $findings
+     */
+    protected function recordHistory(ScannerGuardAgent $agent, array $findings, Carbon $at): void
+    {
+        $known = ScannerGuardAgentFindingHistory::query()->where('agent_id', $agent->id)->exists();
+        $open = ScannerGuardAgentFindingHistory::query()->where('agent_id', $agent->id)->open()->get()->keyBy('key');
+        $current = [];
+
+        foreach ($findings as $f) {
+            $key = (string) $f['id'];
+            $current[$key] = true;
+
+            if ($open->has($key)) {
+                continue;
+            }
+
+            $row = ScannerGuardAgentFindingHistory::query()->create([
+                'agent_id' => $agent->id,
+                'key' => $key,
+                'severity' => (string) $f['severity'],
+                'title' => Str::limit((string) $f['title'], 250),
+                'opened_at' => $at,
+            ]);
+
+            if ($known) {
+                $this->opened[] = $row;
+            }
+        }
+
+        $gone = $open->keys()->reject(fn ($key): bool => isset($current[$key]))->all();
+        if ($gone !== []) {
+            ScannerGuardAgentFindingHistory::query()->where('agent_id', $agent->id)->open()
+                ->whereIn('key', $gone)->update(['closed_at' => $at]);
+        }
     }
 
     /**
@@ -169,8 +233,9 @@ class NormalizeAgentSnapshot implements ShouldQueue
         // Its public IPs: inventory.public_ips (one or several), or where its requests come from.
         $scannerGuard = app(ScannerGuard::class);
         if ($scannerGuard->hasAgentColumn('public_ip')) {
-            foreach (ScannerGuardAgent::query()->toBase()->get(['id', 'source', 'public_ip']) as $row) {
-                foreach ($scannerGuard->agentPublicIps((string) $row->source, $row->public_ip !== null ? (string) $row->public_ip : null) as $ip) {
+            $panel = $scannerGuard->hasAgentColumn('public_ips');
+            foreach (ScannerGuardAgent::query()->get(['id', 'source', 'public_ip', ...($panel ? ['public_ips'] : [])]) as $row) {
+                foreach ($scannerGuard->agentPublicIps($row->source, $row->public_ip, $panel ? $row->public_ips : null) as $ip) {
                     $owners[$ip][] = (int) $row->id;
                 }
             }

@@ -101,6 +101,7 @@ it('leaves out agents that never sent a snapshot', function () {
         'nodes' => [],
         'edges' => [],
         'findings' => [],
+        'resolved' => [],
     ]);
 });
 

@@ -1,0 +1,50 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        // Findings someone decided to live with, set in the panel: why, by whom, until when.
+        Schema::create('scanner_guard_finding_mutes', function (Blueprint $table) {
+            $table->id();
+            $table->string('source')->default('*'); // a server's source, or * for every server
+            $table->string('pattern'); // a finding id, * wildcards allowed
+            $table->text('reason')->nullable();
+            $table->string('muted_by')->nullable();
+            $table->timestamp('expires_at')->nullable(); // null: until removed
+            $table->timestamps();
+            $table->index(['source', 'expires_at']);
+        });
+
+        // When each finding of a server showed up and went away.
+        Schema::create('scanner_guard_agent_finding_history', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('agent_id')->constrained('scanner_guard_agents')->cascadeOnDelete();
+            $table->string('key');
+            $table->string('severity', 10);
+            $table->string('title');
+            $table->timestamp('opened_at');
+            $table->timestamp('closed_at')->nullable();
+            $table->index(['agent_id', 'closed_at']);
+            $table->index('closed_at');
+        });
+
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            // Set in the panel: every public IP the server answers on, over inventory.public_ips.
+            $table->json('public_ips')->nullable()->after('public_ip');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            $table->dropColumn('public_ips');
+        });
+        Schema::dropIfExists('scanner_guard_agent_finding_history');
+        Schema::dropIfExists('scanner_guard_finding_mutes');
+    }
+};

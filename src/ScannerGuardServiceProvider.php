@@ -51,6 +51,7 @@ class ScannerGuardServiceProvider extends PackageServiceProvider
             ->hasMigration('add_public_ip_to_scanner_guard_agents_table')
             ->hasMigration('add_labels_to_scanner_guard_agents_table')
             ->hasMigration('add_egress_ip_to_scanner_guard_agents_table')
+            ->hasMigration('create_scanner_guard_finding_tables')
             ->hasCommands([
                 SyncDenylistCommand::class,
                 AggregateAndPruneCommand::class,

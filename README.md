@@ -764,7 +764,8 @@ source, and it wins over the request's address:
 ```
 
 A server can answer on several: `public_ip` keeps the first, and the map (`public_ips`) and the
-dependency resolution take them all.
+dependency resolution take them all. With the `create_scanner_guard_finding_tables` migration they can
+also be set in the panel (the agent's `public_ips` column), which wins over the config.
 
 With the `add_labels_to_scanner_guard_agents_table` migration, each agent can get a `group`
 (production, a client...) and `tags` (stored trimmed, lower-cased, sorted). They are set in the panel,
@@ -806,8 +807,23 @@ The map itself, from `ScannerGuardAgent` and its `ips`, `services`, `systems`, `
 ```php
 $map = app(\JeffersonGoncalves\ScannerGuard\Topology::class)->build();
 // summary {servers, systems, exposed_services, severe_findings}, nodes (servers and external IPs),
-// edges {from, to, kind, port, systems_count} and findings, worst first
+// edges {from, to, kind, port, systems_count, systems}, findings, worst first, and the findings
+// resolved in the last 30 days
 ```
+
+###### Muted findings, history and alerts
+
+Run the `create_scanner_guard_finding_tables` migration and:
+
+- **Mutes** — `ScannerGuardFindingMute` rows (`source` or `*`, `pattern` with `*` wildcards, `reason`,
+  `muted_by`, `expires_at`) work like `inventory.ignore_findings`, set in the panel. Once one expires,
+  the next snapshot brings the finding back as a new one, and alerts again.
+- **History** — `ScannerGuardAgentFindingHistory` keeps when each finding showed up (`opened_at`) and
+  went away (`closed_at`: fixed or muted).
+- **Alerts** — a finding a server didn't have fires `AgentFindingOpened`, and is posted to
+  `inventory.alerts.webhook` (`SCANNER_GUARD_FINDINGS_WEBHOOK`, a Discord or Slack incoming webhook)
+  when of `inventory.alerts.severities` (critical and high). Not the findings a server had when it
+  started reporting. A failed post is reported, never thrown.
 
 The same JSON is served at `GET /scanner-guard/topology` behind `['web', 'auth']`
 (`inventory.topology.path` and `.middleware`; a null path registers no route). It describes your

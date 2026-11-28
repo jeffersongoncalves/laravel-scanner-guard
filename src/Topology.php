@@ -7,6 +7,7 @@ namespace JeffersonGoncalves\ScannerGuard;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgent;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDependency;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFinding;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFindingHistory;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentService;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentSystem;
 
@@ -21,12 +22,16 @@ use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentSystem;
  */
 class Topology
 {
+    /** How far back the resolved findings go. */
+    public const RESOLVED_DAYS = 30;
+
     /**
      * @return array{
      *     summary: array{servers: int, systems: int, exposed_services: int, severe_findings: int},
      *     nodes: list<array<string, mixed>>,
      *     edges: list<array{from: string, to: string, kind: string|null, port: int, systems_count: int, systems: list<string>}>,
      *     findings: list<array<string, mixed>>,
+     *     resolved: list<array{server: string, key: string, severity: string, title: string, opened_at: string, closed_at: string}>,
      * }
      */
     public function build(?string $group = null, ?string $tag = null): array
@@ -103,7 +108,35 @@ class Topology
                 'systems' => array_map('strval', array_keys($e['from_systems'])),
             ], $edges)),
             'findings' => $findings,
+            'resolved' => $this->resolved($agents->pluck('source', 'id')->all()),
         ];
+    }
+
+    /**
+     * The findings of these servers that went away in the last RESOLVED_DAYS
+     * days (create_finding_tables migration), latest first.
+     *
+     * @param  array<int, string>  $sources  by agent id
+     * @return list<array{server: string, key: string, severity: string, title: string, opened_at: string, closed_at: string}>
+     */
+    protected function resolved(array $sources): array
+    {
+        if ($sources === [] || ! app(ScannerGuard::class)->hasTable(ScannerGuardAgentFindingHistory::class)) {
+            return [];
+        }
+
+        return ScannerGuardAgentFindingHistory::query()
+            ->whereIn('agent_id', array_keys($sources))
+            ->where('closed_at', '>=', now()->subDays(self::RESOLVED_DAYS))
+            ->latest('closed_at')->limit(200)->get()
+            ->map(fn (ScannerGuardAgentFindingHistory $h): array => [
+                'server' => $sources[$h->agent_id],
+                'key' => $h->key,
+                'severity' => $h->severity,
+                'title' => $h->title,
+                'opened_at' => $h->opened_at->toIso8601String(),
+                'closed_at' => (string) $h->closed_at?->toIso8601String(),
+            ])->values()->all();
     }
 
     /**
@@ -122,7 +155,7 @@ class Topology
             'ip' => $agent->ips->first()?->ip,
             'ips' => $agent->ips->pluck('ip')->all(),
             'public_ip' => $agent->public_ip,
-            'public_ips' => app(ScannerGuard::class)->agentPublicIps($agent->source, $agent->public_ip),
+            'public_ips' => app(ScannerGuard::class)->agentPublicIps($agent->source, $agent->public_ip, $agent->public_ips),
             'egress_ip' => $agent->egress_ip,
             'group' => $agent->group,
             'tags' => $agent->tags ?? [],

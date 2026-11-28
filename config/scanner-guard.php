@@ -474,13 +474,25 @@ return [
         // Findings you decided to live with, by source ('*' = every server),
         // as finding IDs with * wildcards: never stored, never on the map.
         // E.g. ['db-01' => ['public-bind:mysqld:3306'], '*' => ['eol-os:*']].
+        // With the create_finding_tables migration they can also be set in the
+        // panel, with a reason and an end (ScannerGuardFindingMute).
         'ignore_findings' => [],
 
         // Public IP per source, over the address its requests come from: for
         // servers that all leave through one NAT address but each answer on
         // their own public IP, or several. E.g. ['web-01' => '203.0.113.10',
         // 'web-02' => ['203.0.113.11', '203.0.113.12']]; public_ip keeps the first.
+        // The agent's public_ips column, set in the panel, wins over this.
         'public_ips' => [],
+
+        // A finding a server didn't have (create_finding_tables migration):
+        // posted as {"content": "...", "text": "..."}, what a Discord or Slack
+        // incoming webhook reads. Only these severities. Null: no post (the
+        // AgentFindingOpened event still fires).
+        'alerts' => [
+            'webhook' => env('SCANNER_GUARD_FINDINGS_WEBHOOK'),
+            'severities' => ['critical', 'high'],
+        ],
 
         'topology' => [
             'path' => env('SCANNER_GUARD_TOPOLOGY_PATH', 'scanner-guard/topology'),
