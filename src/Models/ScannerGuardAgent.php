@@ -17,6 +17,8 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property string $source
+ * @property string|null $group set in the panel: production, a client...
+ * @property list<string>|null $tags set in the panel
  * @property string|null $hostname
  * @property string|null $role app, worker, db, legacy...
  * @property string|null $version
@@ -50,6 +52,8 @@ class ScannerGuardAgent extends Model
 
     protected $fillable = [
         'source',
+        'group',
+        'tags',
         'hostname',
         'role',
         'version',
@@ -70,10 +74,24 @@ class ScannerGuardAgent extends Model
         'last_seen_at',
     ];
 
+    protected static function booted(): void
+    {
+        // However they are typed, tags are stored one way, so filters and groups match.
+        static::saving(function (self $agent): void {
+            if ($agent->isDirty('tags')) {
+                $agent->tags = $agent->tags === null ? null : (static::normalizeTags($agent->tags) ?: null);
+            }
+            if ($agent->isDirty('group')) {
+                $agent->group = filled($group = trim((string) $agent->group)) ? mb_substr($group, 0, 100) : null;
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [
             'rules' => 'array',
+            'tags' => 'array',
             'addresses' => 'array',
             'metrics' => 'array',
             'cpu_cores' => 'integer',
@@ -121,6 +139,46 @@ class ScannerGuardAgent extends Model
     public function findings(): HasMany
     {
         return $this->hasMany(ScannerGuardAgentFinding::class, 'agent_id');
+    }
+
+    /**
+     * Trimmed, lower-cased, without duplicates or empties, sorted: "Forge, legacy , forge" is ["forge", "legacy"].
+     *
+     * @param  iterable<mixed>|null  $tags
+     * @return list<string>
+     */
+    public static function normalizeTags(?iterable $tags): array
+    {
+        $out = [];
+        foreach ($tags ?? [] as $tag) {
+            $tag = mb_strtolower(trim((string) $tag));
+            if ($tag !== '') {
+                $out[] = mb_substr($tag, 0, 50);
+            }
+        }
+        $out = array_values(array_unique($out));
+        sort($out);
+
+        return $out;
+    }
+
+    /**
+     * Every tag used by an agent, sorted.
+     *
+     * @return list<string>
+     */
+    public static function allTags(): array
+    {
+        return static::normalizeTags(static::query()->whereNotNull('tags')->pluck('tags')->flatten());
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeWithTag(Builder $query, string $tag): Builder
+    {
+        return $query->whereJsonContains('tags', mb_strtolower($tag));
     }
 
     /**

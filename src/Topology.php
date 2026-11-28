@@ -29,15 +29,22 @@ class Topology
      *     findings: list<array<string, mixed>>,
      * }
      */
-    public function build(): array
+    public function build(?string $group = null, ?string $tag = null): array
     {
+        $guard = app(ScannerGuard::class);
+        $labels = $guard->hasAgentColumn('tags');
+
         $agents = ScannerGuardAgent::query()
             ->whereNotNull('inventory_at')
+            ->when($labels && filled($group), fn ($q) => $q->where('group', $group))
+            ->when($labels && filled($tag), fn ($q) => $q->scopes(['withTag' => [(string) $tag]]))
             ->with(['ips', 'services', 'systems', 'findings', 'dependencies'])
             ->orderBy('source')
             ->get();
 
-        $ids = $agents->pluck('source', 'id')->all();
+        // Every server, so an edge to one the filter leaves out still names it.
+        $ids = ScannerGuardAgent::query()->whereNotNull('inventory_at')->pluck('source', 'id')->all();
+        $shown = $agents->pluck('source')->flip()->all();
         $nodes = [];
         $externals = []; // by node id, after the servers
         $edges = [];
@@ -73,6 +80,9 @@ class Topology
 
                 if (! $resolved) {
                     $externals[$to] ??= $this->externalNode($dep);
+                } elseif (! isset($shown[$to])) {
+                    // A server of the fleet the filter leaves out: a plain node with its name.
+                    $externals[$to] ??= ['type' => 'filtered', 'id' => $to, 'hostname' => $to] + $this->externalNode($dep);
                 }
             }
         }
@@ -110,6 +120,8 @@ class Topology
             'ip' => $agent->ips->first()?->ip,
             'ips' => $agent->ips->pluck('ip')->all(),
             'public_ip' => $agent->public_ip,
+            'group' => $agent->group,
+            'tags' => $agent->tags ?? [],
             'role' => $agent->role,
             'os' => $agent->os,
             'cpu_cores' => $agent->cpu_cores,
@@ -149,6 +161,8 @@ class Topology
             'ip' => $dep->to_ip,
             'ips' => [$dep->to_ip],
             'public_ip' => null,
+            'group' => null,
+            'tags' => [],
             'role' => 'external',
             'os' => null,
             'cpu_cores' => null,

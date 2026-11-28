@@ -1,0 +1,26 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            // Set in the panel, never by the agent: one group (production, a client...)
+            // and any tags, to sort and filter the fleet.
+            $table->string('group', 100)->nullable()->index()->after('source');
+            $table->json('tags')->nullable()->after('group');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            $table->dropIndex(['group']);
+            $table->dropColumn(['group', 'tags']);
+        });
+    }
+};
