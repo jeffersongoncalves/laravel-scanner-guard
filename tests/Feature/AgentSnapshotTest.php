@@ -47,6 +47,7 @@ function snapshot(array $overrides = []): array
 }
 
 it('stores a signed snapshot, answers 202 and queues the normalizing', function () {
+    $this->freezeSecond(); // compared to now() below: a second may tick during the request
     postSnapshot(snapshot())->assertStatus(202);
 
     $agent = ScannerGuardAgent::query()->sole();
@@ -148,6 +149,7 @@ it('requires every list, even empty, and validates the items', function () {
 });
 
 it('creates the agent when it sent no heartbeat yet, and keeps the heartbeat columns', function () {
+    $this->freezeSecond();
     ScannerGuardAgent::query()->create(['source' => 'app-01', 'version' => '2.10.0', 'active_bans' => 7, 'last_seen_at' => now()->subHour()]);
 
     postSnapshot(snapshot())->assertStatus(202);
