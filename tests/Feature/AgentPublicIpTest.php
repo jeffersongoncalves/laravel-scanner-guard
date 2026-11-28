@@ -73,6 +73,21 @@ it('keeps where the requests come from as the egress IP, next to the public one'
     expect([$node['public_ip'], $node['egress_ip']])->toBe(['198.51.100.10', '203.0.113.7']);
 });
 
+it('takes several public IPs for a source, and resolves a dependency to any of them', function () {
+    config(['scanner-guard.inventory.public_ips' => ['web-02' => ['198.51.100.11', 'bad', '2001:0db8::0012']]]);
+
+    heartbeatFrom('203.0.113.7', 'web-02')->assertNoContent();
+    normalize('web-02', ['host' => ['hostname' => 'web-02', 'ips' => ['10.0.0.6']]]);
+    normalize('app-01', ['dependencies' => [['from' => 'shop.test', 'to_ip' => '2001:db8::12', 'to_port' => 443, 'kind' => 'http']]]);
+
+    $web = ScannerGuardAgent::query()->where('source', 'web-02')->sole();
+    expect([$web->public_ip, $web->egress_ip])->toBe(['198.51.100.11', '203.0.113.7'])
+        ->and(ScannerGuardAgentDependency::query()->sole()->target_agent_id)->toBe($web->id);
+
+    $node = collect(app(Topology::class)->build()['nodes'])->firstWhere('id', 'web-02');
+    expect($node['public_ips'])->toBe(['198.51.100.11', '2001:db8::12']);
+});
+
 it('resolves dependencies that point to a server by its public IP', function () {
     heartbeatFrom('203.0.113.7', 'db-01')->assertNoContent();
     normalize('db-01', ['host' => ['hostname' => 'db-01', 'ips' => ['10.0.0.5']]]);

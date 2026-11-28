@@ -253,15 +253,11 @@ class ScannerGuard
             $agent->update(['egress_ip' => $this->canonicalIp($ip)]);
         }
 
-        $overrides = (array) config('scanner-guard.inventory.public_ips', []);
+        $configured = $this->configuredPublicIps($agent->source);
 
-        if (array_key_exists($agent->source, $overrides)) {
-            $override = $overrides[$agent->source];
-
+        if ($configured !== null) {
             if ($this->hasAgentColumn('public_ip')) {
-                $agent->update(['public_ip' => is_string($override) && filter_var($override, FILTER_VALIDATE_IP) !== false
-                    ? $this->canonicalIp($override)
-                    : null]);
+                $agent->update(['public_ip' => $configured[0] ?? null]); // the first one; the rest: agentPublicIps()
             }
 
             return;
@@ -270,6 +266,41 @@ class ScannerGuard
         if ($ip !== null && $this->hasAgentColumn('public_ip') && filter_var($ip, FILTER_VALIDATE_IP) !== false) {
             $agent->update(['public_ip' => $this->canonicalIp($ip)]);
         }
+    }
+
+    /**
+     * Every public IP a server answers on: its inventory.public_ips entry (one
+     * IP or a list), or else the one stored from its requests.
+     *
+     * @return list<string>
+     */
+    public function agentPublicIps(string $source, ?string $stored): array
+    {
+        return $this->configuredPublicIps($source) ?? ($stored !== null ? [$stored] : []);
+    }
+
+    /**
+     * The valid IPs of the source's inventory.public_ips entry, canonical and
+     * in order; null when it has no entry (an invalid one gives []).
+     *
+     * @return list<string>|null
+     */
+    protected function configuredPublicIps(string $source): ?array
+    {
+        $overrides = (array) config('scanner-guard.inventory.public_ips', []);
+
+        if (! array_key_exists($source, $overrides)) {
+            return null;
+        }
+
+        $ips = [];
+        foreach ((array) $overrides[$source] as $ip) {
+            if (is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+                $ips[] = $this->canonicalIp($ip);
+            }
+        }
+
+        return array_values(array_unique($ips));
     }
 
     /**

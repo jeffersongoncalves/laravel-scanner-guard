@@ -25,7 +25,7 @@ class Topology
      * @return array{
      *     summary: array{servers: int, systems: int, exposed_services: int, severe_findings: int},
      *     nodes: list<array<string, mixed>>,
-     *     edges: list<array{from: string, to: string, kind: string|null, port: int, systems_count: int}>,
+     *     edges: list<array{from: string, to: string, kind: string|null, port: int, systems_count: int, systems: list<string>}>,
      *     findings: list<array<string, mixed>>,
      * }
      */
@@ -99,6 +99,8 @@ class Topology
                 'kind' => $e['kind'],
                 'port' => $e['port'],
                 'systems_count' => count($e['from_systems']),
+                // Which sites or processes of the server use it (a site's domain, a process name).
+                'systems' => array_map('strval', array_keys($e['from_systems'])),
             ], $edges)),
             'findings' => $findings,
         ];
@@ -120,6 +122,7 @@ class Topology
             'ip' => $agent->ips->first()?->ip,
             'ips' => $agent->ips->pluck('ip')->all(),
             'public_ip' => $agent->public_ip,
+            'public_ips' => app(ScannerGuard::class)->agentPublicIps($agent->source, $agent->public_ip),
             'egress_ip' => $agent->egress_ip,
             'group' => $agent->group,
             'tags' => $agent->tags ?? [],
@@ -162,6 +165,7 @@ class Topology
             'ip' => $dep->to_ip,
             'ips' => [$dep->to_ip],
             'public_ip' => null,
+            'public_ips' => [],
             'egress_ip' => null,
             'group' => null,
             'tags' => [],

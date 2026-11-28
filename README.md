@@ -759,9 +759,12 @@ source, and it wins over the request's address:
 
 ```php
 'inventory' => [
-    'public_ips' => ['web-01' => '203.0.113.10', 'web-02' => '203.0.113.11'],
+    'public_ips' => ['web-01' => '203.0.113.10', 'web-02' => ['203.0.113.11', '203.0.113.12']],
 ],
 ```
+
+A server can answer on several: `public_ip` keeps the first, and the map (`public_ips`) and the
+dependency resolution take them all.
 
 With the `add_labels_to_scanner_guard_agents_table` migration, each agent can get a `group`
 (production, a client...) and `tags` (stored trimmed, lower-cased, sorted). They are set in the panel,

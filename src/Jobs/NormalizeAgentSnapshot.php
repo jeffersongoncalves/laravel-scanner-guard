@@ -166,10 +166,13 @@ class NormalizeAgentSnapshot implements ShouldQueue
             $owners[(string) $row->ip][] = (int) $row->agent_id;
         }
 
-        // The address the agent's requests come from (behind a NAT, the only public one it has).
-        if (app(ScannerGuard::class)->hasAgentColumn('public_ip')) {
-            foreach (ScannerGuardAgent::query()->whereNotNull('public_ip')->toBase()->get(['id', 'public_ip']) as $row) {
-                $owners[(string) $row->public_ip][] = (int) $row->id;
+        // Its public IPs: inventory.public_ips (one or several), or where its requests come from.
+        $scannerGuard = app(ScannerGuard::class);
+        if ($scannerGuard->hasAgentColumn('public_ip')) {
+            foreach (ScannerGuardAgent::query()->toBase()->get(['id', 'source', 'public_ip']) as $row) {
+                foreach ($scannerGuard->agentPublicIps((string) $row->source, $row->public_ip !== null ? (string) $row->public_ip : null) as $ip) {
+                    $owners[$ip][] = (int) $row->id;
+                }
             }
         }
 
