@@ -68,6 +68,25 @@ it('normalizes a snapshot into the server inventory', function () {
         ->and($agent->findings()->sole()->first_seen_at->toDateTimeString())->toBe('2026-11-28 10:00:00');
 });
 
+it('never stores the findings set to be ignored, for one server or all', function () {
+    config(['scanner-guard.inventory.ignore_findings' => [
+        'db-01' => ['public-bind:mysqld:3306'],
+        '*' => ['eol-os:*'],
+    ]]);
+    $findings = ['findings' => [
+        ['id' => 'public-bind:mysqld:3306', 'severity' => 'critical', 'title' => 'MySQL on every address'],
+        ['id' => 'eol-os:ubuntu-18.04', 'severity' => 'high', 'title' => 'Ubuntu 18.04'],
+        ['id' => 'disk:/', 'severity' => 'high', 'title' => 'Disk 90% full'],
+    ]];
+
+    normalize('db-01', $findings);
+    normalize('db-02', $findings);
+
+    $keys = fn (string $source): array => ScannerGuardAgent::query()->where('source', $source)->sole()->findings()->orderBy('key')->pluck('key')->all();
+    expect($keys('db-01'))->toBe(['disk:/'])
+        ->and($keys('db-02'))->toBe(['disk:/', 'public-bind:mysqld:3306']);
+});
+
 it('is idempotent: the same snapshot again gives the same rows', function () {
     $snapshot = normalize('app-01', app01());
     $before = inventoryOf('app-01');

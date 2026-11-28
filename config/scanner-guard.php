@@ -471,6 +471,11 @@ return [
         'stale_after_intervals' => 3,
         'queue' => env('SCANNER_GUARD_INVENTORY_QUEUE'),
 
+        // Findings you decided to live with, by source ('*' = every server),
+        // as finding IDs with * wildcards: never stored, never on the map.
+        // E.g. ['db-01' => ['public-bind:mysqld:3306'], '*' => ['eol-os:*']].
+        'ignore_findings' => [],
+
         // Public IP per source, over the address its requests come from: for
         // servers that all leave through one NAT address but each answer on
         // their own public IP. E.g. ['web-01' => '203.0.113.10'].
