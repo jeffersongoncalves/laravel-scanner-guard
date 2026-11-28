@@ -1,0 +1,25 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            // The release the agent is asked to update to (sent in its pulls until it runs it).
+            $table->string('update_to', 20)->nullable()->after('version');
+            // Why its last try failed, from its heartbeat.
+            $table->text('update_error')->nullable()->after('update_to');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            $table->dropColumn(['update_to', 'update_error']);
+        });
+    }
+};

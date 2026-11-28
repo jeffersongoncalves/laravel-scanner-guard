@@ -731,6 +731,23 @@ down). The central app only sends an IP and a capture length, never a command; a
 `central.diagnose: false` answers that diagnoses are off. `scanner-guard:aggregate-and-prune` deletes
 diagnoses older than `retention_days`.
 
+##### Updating the agents
+
+Run the `add_update_to_scanner_guard_agents_table` migration, then ask agents (2.14.0+) to update:
+
+```php
+use JeffersonGoncalves\ScannerGuard\Facades\ScannerGuard;
+
+ScannerGuard::requestAgentUpdate(['vps-01', 'vps-02'], '2.15.0'); // a release version only
+```
+
+While an agent runs an older version, its pull carries `"update": {"version": "2.15.0"}`. The agent
+downloads that release of scanner-guard-agent from GitHub (only from there, checked against the
+release's `checksums.txt`, never a downgrade), installs it the way it was installed (deb, rpm or
+install.sh) and restarts. Its next heartbeat reports the new version, which clears `update_to`; a
+failure lands in `update_error` and is tried again an hour later. Agents with
+`central.auto_update: false` ignore it. `$agent->isUpdatePending()` tells which are still on the way.
+
 ##### Inventory and the fleet map
 
 Agents 2.13.0+ also POST, signed, a full snapshot of their server every 5 minutes to

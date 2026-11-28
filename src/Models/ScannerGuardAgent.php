@@ -20,6 +20,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $hostname
  * @property string|null $role app, worker, db, legacy...
  * @property string|null $version
+ * @property string|null $update_to the release it is asked to update to (requestAgentUpdate())
+ * @property string|null $update_error why its last update failed
  * @property string|null $os
  * @property int|null $cpu_cores
  * @property string|null $mem_gb decimal
@@ -40,6 +42,9 @@ class ScannerGuardAgent extends Model
     /** Seconds without a heartbeat before an agent counts as offline. */
     public const STALE_AFTER = 300;
 
+    /** A scanner-guard-agent release, the only thing an update request may name. */
+    public const RELEASE_VERSION = '/^\d{1,4}\.\d{1,4}\.\d{1,4}$/';
+
     protected $table = 'scanner_guard_agents';
 
     protected $fillable = [
@@ -47,6 +52,8 @@ class ScannerGuardAgent extends Model
         'hostname',
         'role',
         'version',
+        'update_to',
+        'update_error',
         'os',
         'cpu_cores',
         'mem_gb',
@@ -112,6 +119,14 @@ class ScannerGuardAgent extends Model
     public function findings(): HasMany
     {
         return $this->hasMany(ScannerGuardAgentFinding::class, 'agent_id');
+    }
+
+    /**
+     * Asked to update and not running that release yet.
+     */
+    public function isUpdatePending(): bool
+    {
+        return $this->update_to !== null && ($this->version === null || version_compare($this->version, $this->update_to, '<'));
     }
 
     /**
