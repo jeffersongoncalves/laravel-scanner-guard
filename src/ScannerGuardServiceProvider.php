@@ -18,6 +18,7 @@ use JeffersonGoncalves\ScannerGuard\Http\Controllers\RecordAgentEventController;
 use JeffersonGoncalves\ScannerGuard\Http\Controllers\RecordAgentHeartbeatController;
 use JeffersonGoncalves\ScannerGuard\Http\Controllers\RecordAgentSnapshotController;
 use JeffersonGoncalves\ScannerGuard\Http\Controllers\RecordForwardedBanController;
+use JeffersonGoncalves\ScannerGuard\Http\Controllers\TopologyController;
 use JeffersonGoncalves\ScannerGuard\Http\Middleware\BlockScannerRequests;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
@@ -78,6 +79,12 @@ class ScannerGuardServiceProvider extends PackageServiceProvider
             Route::post("{$path}/events", RecordAgentEventController::class)->name('scanner-guard.agents.events');
             Route::post("{$path}/diagnostics", RecordAgentDiagnosisController::class)->name('scanner-guard.agents.diagnostics');
             Route::post("{$path}/snapshots", RecordAgentSnapshotController::class)->name('scanner-guard.agents.snapshots');
+
+            if (filled($topology = config('scanner-guard.inventory.topology.path', 'scanner-guard/topology'))) {
+                Route::get($topology, TopologyController::class)
+                    ->middleware((array) config('scanner-guard.inventory.topology.middleware', ['web', 'auth']))
+                    ->name('scanner-guard.topology');
+            }
         }
 
         $this->app->booted(function (): void {
