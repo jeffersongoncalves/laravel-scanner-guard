@@ -16,7 +16,9 @@ use JeffersonGoncalves\ScannerGuard\Http\Controllers\DenylistController;
 use JeffersonGoncalves\ScannerGuard\Http\Controllers\RecordAgentDiagnosisController;
 use JeffersonGoncalves\ScannerGuard\Http\Controllers\RecordAgentEventController;
 use JeffersonGoncalves\ScannerGuard\Http\Controllers\RecordAgentHeartbeatController;
+use JeffersonGoncalves\ScannerGuard\Http\Controllers\RecordAgentSnapshotController;
 use JeffersonGoncalves\ScannerGuard\Http\Controllers\RecordForwardedBanController;
+use JeffersonGoncalves\ScannerGuard\Http\Controllers\TopologyController;
 use JeffersonGoncalves\ScannerGuard\Http\Middleware\BlockScannerRequests;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
@@ -43,6 +45,8 @@ class ScannerGuardServiceProvider extends PackageServiceProvider
             ->hasMigration('create_scanner_guard_agent_diagnostics_table')
             ->hasMigration('add_host_to_scanner_guard_agents_table')
             ->hasMigration('create_scanner_guard_diagnosis_requests_table')
+            ->hasMigration('add_inventory_to_scanner_guard_agents_table')
+            ->hasMigration('create_scanner_guard_inventory_tables')
             ->hasCommands([
                 SyncDenylistCommand::class,
                 AggregateAndPruneCommand::class,
@@ -74,6 +78,13 @@ class ScannerGuardServiceProvider extends PackageServiceProvider
             Route::post("{$path}/heartbeat", RecordAgentHeartbeatController::class)->name('scanner-guard.agents.heartbeat');
             Route::post("{$path}/events", RecordAgentEventController::class)->name('scanner-guard.agents.events');
             Route::post("{$path}/diagnostics", RecordAgentDiagnosisController::class)->name('scanner-guard.agents.diagnostics');
+            Route::post("{$path}/snapshots", RecordAgentSnapshotController::class)->name('scanner-guard.agents.snapshots');
+
+            if (filled($topology = config('scanner-guard.inventory.topology.path', 'scanner-guard/topology'))) {
+                Route::get($topology, TopologyController::class)
+                    ->middleware((array) config('scanner-guard.inventory.topology.middleware', ['web', 'auth']))
+                    ->name('scanner-guard.topology');
+            }
         }
 
         $this->app->booted(function (): void {

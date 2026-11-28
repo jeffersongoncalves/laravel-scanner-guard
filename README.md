@@ -731,6 +731,38 @@ down). The central app only sends an IP and a capture length, never a command; a
 `central.diagnose: false` answers that diagnoses are off. `scanner-guard:aggregate-and-prune` deletes
 diagnoses older than `retention_days`.
 
+##### Inventory and the fleet map
+
+Agents 2.13.0+ also POST, signed, a full snapshot of their server every 5 minutes to
+`{http.server.path}/snapshots`: host and metrics, listening services, sites and workers,
+dependencies (database, Redis, outgoing connections) and security findings. Never a diff, and never
+a password or `.env` value but the database and Redis host and port. Run the
+`add_inventory_to_scanner_guard_agents_table` and `create_scanner_guard_inventory_tables` migrations
+and keep a queue worker running.
+
+The request is validated (`scanner-guard/snapshot@1`, every list present even empty), refused when
+older than the server's last one, stored, answered `202` and handed to `NormalizeAgentSnapshot`
+(`inventory.queue`). The job replaces the server's whole state in one transaction (rerunning it gives
+the same rows; a finding keeps `first_seen_at` while it keeps showing up), then points every
+dependency of the fleet at the server owning its IP, so the order servers report in doesn't matter: a
+loopback address is the server itself, an IP no server reports stays `null` (an external node).
+Raw snapshots are pruned after `inventory.snapshot_retention_days` (7); a server without a snapshot
+for 3 intervals is `stale` (`$agent->isInventoryStale()`).
+
+The map itself, from `ScannerGuardAgent` and its `ips`, `services`, `systems`, `dependencies` and
+`findings` relations, or ready-made:
+
+```php
+$map = app(\JeffersonGoncalves\ScannerGuard\Topology::class)->build();
+// summary {servers, systems, exposed_services, severe_findings}, nodes (servers and external IPs),
+// edges {from, to, kind, port, systems_count} and findings, worst first
+```
+
+The same JSON is served at `GET /scanner-guard/topology` behind `['web', 'auth']`
+(`inventory.topology.path` and `.middleware`; a null path registers no route). It describes your
+infrastructure: keep it authenticated. `exposed_services` counts binds on every address outside ports
+80/443; `severe_findings` the critical and high ones.
+
 ## Configuration
 
 ```php

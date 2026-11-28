@@ -446,4 +446,35 @@ return [
     */
     'auto_prune' => env('SCANNER_GUARD_AUTO_PRUNE', true),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Inventory (central app only)
+    |--------------------------------------------------------------------------
+    |
+    | scanner-guard-agent 2.13.0+ posts a full snapshot of its server (services,
+    | sites, dependencies, findings) to <http.server.path>/snapshots. The raw
+    | snapshots are kept snapshot_retention_days (pruned by aggregate-and-prune);
+    | the normalized state is replaced on every snapshot and kept until the
+    | agent is deleted. A server whose last snapshot is older than
+    | stale_after_intervals times its interval (default_interval when the agent
+    | doesn't send one) counts as stale. queue: null = the default queue.
+    |
+    | topology: GET <path> returns the fleet map as JSON (servers, services,
+    | sites, dependencies, findings), with the http server on. It holds the
+    | layout of your infrastructure: keep it behind authentication. Set
+    | path to null to not register it (the Topology class still works).
+    |
+    */
+    'inventory' => [
+        'snapshot_retention_days' => env('SCANNER_GUARD_SNAPSHOT_RETENTION_DAYS', 7),
+        'default_interval' => 300,
+        'stale_after_intervals' => 3,
+        'queue' => env('SCANNER_GUARD_INVENTORY_QUEUE'),
+
+        'topology' => [
+            'path' => env('SCANNER_GUARD_TOPOLOGY_PATH', 'scanner-guard/topology'),
+            'middleware' => ['web', 'auth'],
+        ],
+    ],
+
 ];

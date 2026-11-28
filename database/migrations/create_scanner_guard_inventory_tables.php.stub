@@ -1,0 +1,101 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        // The snapshots as received (validated keys only), kept inventory.snapshot_retention_days.
+        Schema::create('scanner_guard_agent_snapshots', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('agent_id')->constrained('scanner_guard_agents')->cascadeOnDelete();
+            $table->string('schema', 50);
+            $table->dateTime('collected_at');
+            $table->json('payload');
+            $table->timestamps();
+
+            // The same snapshot sent again (a retry after a lost answer) is one row.
+            $table->unique(['agent_id', 'collected_at']);
+            $table->index('created_at');
+        });
+
+        // Everything below is the normalized state of each server's latest
+        // snapshot, replaced as a whole by NormalizeAgentSnapshot.
+
+        // A server's addresses, to resolve which server a dependency points to.
+        Schema::create('scanner_guard_agent_ips', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('agent_id')->constrained('scanner_guard_agents')->cascadeOnDelete();
+            $table->string('ip', 45);
+
+            $table->unique(['agent_id', 'ip']);
+            $table->index('ip');
+        });
+
+        Schema::create('scanner_guard_agent_services', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('agent_id')->constrained('scanner_guard_agents')->cascadeOnDelete();
+            $table->string('name', 100);
+            $table->string('protocol', 10)->default('tcp');
+            $table->unsignedInteger('port')->nullable();
+            $table->string('bind', 45)->nullable();
+            $table->string('version', 100)->nullable();
+            $table->string('manager', 50)->nullable();
+        });
+
+        // Sites (web server vhosts) and workers.
+        Schema::create('scanner_guard_agent_systems', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('agent_id')->constrained('scanner_guard_agents')->cascadeOnDelete();
+            $table->string('domain', 255)->nullable();
+            $table->string('root', 500)->nullable();
+            $table->string('stack', 100)->nullable();
+        });
+
+        Schema::create('scanner_guard_agent_dependencies', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('agent_id')->constrained('scanner_guard_agents')->cascadeOnDelete();
+            $table->string('from', 255);
+            $table->string('to_ip', 45);
+            $table->unsignedInteger('to_port');
+            $table->string('kind', 50)->nullable();
+            $table->string('detected_by', 20)->nullable();
+            // The server that owns to_ip, null while unknown (or outside the fleet).
+            $table->foreignId('target_agent_id')->nullable()->constrained('scanner_guard_agents')->nullOnDelete();
+
+            $table->index('to_ip');
+        });
+
+        Schema::create('scanner_guard_agent_findings', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('agent_id')->constrained('scanner_guard_agents')->cascadeOnDelete();
+            // The agent's id for the finding, stable across snapshots. Case-sensitive, like
+            // the paths it may hold: under MySQL's default collation "disk:/Data" and
+            // "disk:/data" (two mounts) would collide on the unique key.
+            $key = $table->string('key', 150);
+            if (in_array(Schema::getConnection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+                $key->charset('utf8mb4')->collation('utf8mb4_bin');
+            }
+            $table->string('severity', 10)->index();
+            $table->string('title', 255);
+            $table->text('evidence')->nullable();
+            // Kept while the finding keeps showing up in the snapshots.
+            $table->dateTime('first_seen_at');
+
+            $table->unique(['agent_id', 'key']);
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('scanner_guard_agent_findings');
+        Schema::dropIfExists('scanner_guard_agent_dependencies');
+        Schema::dropIfExists('scanner_guard_agent_systems');
+        Schema::dropIfExists('scanner_guard_agent_services');
+        Schema::dropIfExists('scanner_guard_agent_ips');
+        Schema::dropIfExists('scanner_guard_agent_snapshots');
+    }
+};

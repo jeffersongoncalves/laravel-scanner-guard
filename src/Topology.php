@@ -1,0 +1,164 @@
+<?php
+
+declare(strict_types=1);
+
+namespace JeffersonGoncalves\ScannerGuard;
+
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgent;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDependency;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFinding;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentService;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentSystem;
+
+/**
+ * The fleet map, from the normalized inventory: one node per server that sent
+ * a snapshot (plus one "external" node per IP a dependency points to outside
+ * the fleet), edges grouping the dependencies by source server, target, kind
+ * and port, and every finding worst first. The same array the topology route
+ * returns as JSON.
+ *
+ * Node ids: the server's source, or "external:<ip>".
+ */
+class Topology
+{
+    /**
+     * @return array{
+     *     summary: array{servers: int, systems: int, exposed_services: int, severe_findings: int},
+     *     nodes: list<array<string, mixed>>,
+     *     edges: list<array{from: string, to: string, kind: string|null, port: int, systems_count: int}>,
+     *     findings: list<array<string, mixed>>,
+     * }
+     */
+    public function build(): array
+    {
+        $agents = ScannerGuardAgent::query()
+            ->whereNotNull('inventory_at')
+            ->with(['ips', 'services', 'systems', 'findings', 'dependencies'])
+            ->orderBy('source')
+            ->get();
+
+        $ids = $agents->pluck('source', 'id')->all();
+        $nodes = [];
+        $externals = []; // by node id, after the servers
+        $edges = [];
+        $findings = [];
+        $summary = ['servers' => $agents->count(), 'systems' => 0, 'exposed_services' => 0, 'severe_findings' => 0];
+
+        foreach ($agents as $agent) {
+            $summary['systems'] += $agent->systems->count();
+            $summary['exposed_services'] += $agent->services->filter(fn (ScannerGuardAgentService $s): bool => $s->isExposed())->count();
+            $summary['severe_findings'] += $agent->findings->whereIn('severity', ScannerGuardAgentFinding::SEVERE)->count();
+
+            $nodes[] = $this->node($agent);
+
+            foreach ($agent->findings as $finding) {
+                $findings[] = [
+                    'server' => $agent->source,
+                    'hostname' => $agent->hostname,
+                    'key' => $finding->key,
+                    'severity' => $finding->severity,
+                    'title' => $finding->title,
+                    'evidence' => $finding->evidence,
+                    'first_seen_at' => $finding->first_seen_at->toIso8601String(),
+                ];
+            }
+
+            foreach ($agent->dependencies as $dep) {
+                $resolved = $dep->target_agent_id !== null && isset($ids[$dep->target_agent_id]);
+                $to = $resolved ? $ids[$dep->target_agent_id] : 'external:'.$dep->to_ip;
+
+                $key = implode("\0", [$agent->source, $to, $dep->kind, $dep->to_port]);
+                $edges[$key] ??= ['from' => $agent->source, 'to' => $to, 'kind' => $dep->kind, 'port' => $dep->to_port, 'from_systems' => []];
+                $edges[$key]['from_systems'][$dep->from] = true;
+
+                if (! $resolved) {
+                    $externals[$to] ??= $this->externalNode($dep);
+                }
+            }
+        }
+
+        usort($findings, fn (array $a, array $b): int => [ScannerGuardAgentFinding::rank($a['severity']), $a['server'], $a['key']]
+            <=> [ScannerGuardAgentFinding::rank($b['severity']), $b['server'], $b['key']]);
+
+        return [
+            'summary' => $summary,
+            'nodes' => [...$nodes, ...array_values($externals)],
+            'edges' => array_values(array_map(fn (array $e): array => [
+                'from' => $e['from'],
+                'to' => $e['to'],
+                'kind' => $e['kind'],
+                'port' => $e['port'],
+                'systems_count' => count($e['from_systems']),
+            ], $edges)),
+            'findings' => $findings,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function node(ScannerGuardAgent $agent): array
+    {
+        $worst = $agent->findings
+            ->map(fn (ScannerGuardAgentFinding $f): int => ScannerGuardAgentFinding::rank($f->severity))
+            ->min();
+
+        return [
+            'id' => $agent->source,
+            'type' => 'server',
+            'hostname' => $agent->hostname,
+            'ip' => $agent->ips->first()?->ip,
+            'ips' => $agent->ips->pluck('ip')->all(),
+            'role' => $agent->role,
+            'os' => $agent->os,
+            'cpu_cores' => $agent->cpu_cores,
+            'mem_gb' => $agent->mem_gb !== null ? (float) $agent->mem_gb : null,
+            'metrics' => $agent->metrics,
+            'status' => $agent->isInventoryStale() ? 'stale' : 'online',
+            'collected_at' => $agent->inventory_at?->toIso8601String(),
+            'last_snapshot_at' => $agent->snapshot_at?->toIso8601String(),
+            'agent_version' => $agent->version,
+            'services' => $agent->services->map(fn (ScannerGuardAgentService $s): array => [
+                'name' => $s->name,
+                'protocol' => $s->protocol,
+                'port' => $s->port,
+                'bind' => $s->bind,
+                'version' => $s->version,
+                'manager' => $s->manager,
+                'exposed' => $s->isExposed(),
+            ])->values()->all(),
+            'systems' => $agent->systems->map(fn (ScannerGuardAgentSystem $s): array => [
+                'domain' => $s->domain,
+                'root' => $s->root,
+                'stack' => $s->stack,
+            ])->values()->all(),
+            'worst_severity' => $worst === null ? null : ScannerGuardAgentFinding::SEVERITIES[$worst],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function externalNode(ScannerGuardAgentDependency $dep): array
+    {
+        return [
+            'id' => 'external:'.$dep->to_ip,
+            'type' => 'external',
+            'hostname' => null,
+            'ip' => $dep->to_ip,
+            'ips' => [$dep->to_ip],
+            'role' => 'external',
+            'os' => null,
+            'cpu_cores' => null,
+            'mem_gb' => null,
+            'metrics' => null,
+            'status' => 'external',
+            'collected_at' => null,
+            'last_snapshot_at' => null,
+            'agent_version' => null,
+            'services' => [],
+            'systems' => [],
+            'worst_severity' => null,
+        ];
+    }
+}

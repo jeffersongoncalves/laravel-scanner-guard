@@ -1,0 +1,192 @@
+<?php
+
+declare(strict_types=1);
+
+namespace JeffersonGoncalves\ScannerGuard\Jobs;
+
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgent;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDependency;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFinding;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentIp;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentService;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentSnapshot;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentSystem;
+use JeffersonGoncalves\ScannerGuard\ScannerGuard;
+use Symfony\Component\HttpFoundation\IpUtils;
+
+/**
+ * Turns a snapshot into its server's normalized inventory: the whole state is
+ * replaced in one transaction, so running it again gives the same rows. A
+ * snapshot older than the one the inventory already comes from (two workers,
+ * jobs out of order) is skipped. Then every dependency of the fleet is
+ * resolved again to the server owning its IP, so the order the servers send
+ * their snapshots in doesn't matter.
+ */
+class NormalizeAgentSnapshot implements ShouldQueue
+{
+    use Dispatchable;
+    use Queueable;
+
+    private const LOOPBACK = ['127.0.0.0/8', '::1/128'];
+
+    private const CHUNK = 500;
+
+    public function __construct(public int $snapshotId) {}
+
+    public function handle(ScannerGuard $scannerGuard): void
+    {
+        $snapshot = ScannerGuardAgentSnapshot::query()->find($this->snapshotId);
+
+        if ($snapshot === null) {
+            return; // pruned (or its agent deleted) before the job ran
+        }
+
+        DB::transaction(function () use ($snapshot, $scannerGuard): void {
+            $agent = ScannerGuardAgent::query()->lockForUpdate()->find($snapshot->agent_id);
+
+            if ($agent === null || ($agent->inventory_at !== null && $snapshot->collected_at->lt($agent->inventory_at))) {
+                return;
+            }
+
+            $this->replace($agent, $snapshot, $scannerGuard);
+        });
+
+        // One resolution at a time, each reading the owners after its own commit:
+        // the last to run sees every server's IPs, so a slower worker can't
+        // leave targets from an older map behind.
+        $store = $scannerGuard->cache()->getStore();
+        if ($store instanceof LockProvider) {
+            $store->lock('scanner-guard:resolve-targets', 120)->block(60, fn () => static::resolveTargets());
+        } else {
+            static::resolveTargets(); // ponytail: no lock in this cache store; the next snapshot corrects a race
+        }
+    }
+
+    protected function replace(ScannerGuardAgent $agent, ScannerGuardAgentSnapshot $snapshot, ScannerGuard $scannerGuard): void
+    {
+        /** @var array<string, mixed> $data */
+        $data = $snapshot->payload;
+        $host = (array) $data['host'];
+        $id = $agent->id;
+
+        $agent->update([
+            'hostname' => $host['hostname'],
+            'role' => $host['role'] ?? null,
+            'os' => $host['os'] ?? $agent->os,
+            'cpu_cores' => $host['cpu_cores'] ?? null,
+            'mem_gb' => $host['mem_gb'] ?? null,
+            'metrics' => $data['metrics'] ?? null,
+            'inventory_at' => $snapshot->collected_at,
+        ]);
+
+        $ips = array_values(array_unique(array_map(
+            fn (string $ip): string => $scannerGuard->canonicalIp($ip),
+            (array) $host['ips'],
+        )));
+        $this->put(ScannerGuardAgentIp::class, $id, array_map(fn (string $ip): array => ['ip' => $ip], $ips));
+
+        $this->put(ScannerGuardAgentService::class, $id, array_map(fn (array $s): array => [
+            'name' => $s['name'],
+            'protocol' => $s['protocol'] ?? 'tcp',
+            'port' => $s['port'] ?? null,
+            'bind' => isset($s['bind']) ? $scannerGuard->canonicalIp($s['bind']) : null,
+            'version' => $s['version'] ?? null,
+            'manager' => $s['manager'] ?? null,
+        ], (array) $data['services']));
+
+        $this->put(ScannerGuardAgentSystem::class, $id, array_map(fn (array $s): array => [
+            'domain' => $s['domain'] ?? null,
+            'root' => $s['root'] ?? null,
+            'stack' => $s['stack'] ?? null,
+        ], (array) $data['systems']));
+
+        // target_agent_id is filled by resolveTargets(), right after.
+        $this->put(ScannerGuardAgentDependency::class, $id, array_map(fn (array $d): array => [
+            'from' => $d['from'],
+            'to_ip' => $scannerGuard->canonicalIp($d['to_ip']),
+            'to_port' => $d['to_port'],
+            'kind' => $d['kind'] ?? null,
+            'detected_by' => $d['detected_by'] ?? null,
+            'target_agent_id' => null,
+        ], (array) $data['dependencies']));
+
+        // A finding still there keeps the day it first showed up; a new one
+        // dates from this snapshot (not from now, so a rerun changes nothing).
+        $firstSeen = ScannerGuardAgentFinding::query()->where('agent_id', $id)->toBase()->pluck('first_seen_at', 'key')->all();
+        $collectedAt = $snapshot->collected_at;
+
+        $this->put(ScannerGuardAgentFinding::class, $id, array_map(fn (array $f): array => [
+            'key' => $f['id'],
+            'severity' => $f['severity'],
+            'title' => $f['title'],
+            'evidence' => $f['evidence'] ?? null,
+            'first_seen_at' => (isset($firstSeen[$f['id']]) ? Carbon::parse($firstSeen[$f['id']])->min($collectedAt) : $collectedAt)->format('Y-m-d H:i:s'),
+        ], (array) $data['findings']));
+    }
+
+    /**
+     * Replaces all of one agent's rows of a model.
+     *
+     * @param  class-string<ScannerGuardAgentIp|ScannerGuardAgentService|ScannerGuardAgentSystem|ScannerGuardAgentDependency|ScannerGuardAgentFinding>  $model
+     * @param  list<array<string, mixed>>  $rows
+     */
+    protected function put(string $model, int $agentId, array $rows): void
+    {
+        $model::query()->where('agent_id', $agentId)->delete();
+
+        foreach (array_chunk($rows, self::CHUNK) as $chunk) {
+            $model::query()->insert(array_map(fn (array $row): array => ['agent_id' => $agentId] + $row, $chunk));
+        }
+    }
+
+    /**
+     * Points every dependency of the fleet at the server owning its IP: a
+     * loopback address is the server itself, an IP only one server reports is
+     * that server, and an IP several report (the same private range in two
+     * networks) is the dependency's own server when it is one of them,
+     * unknown otherwise. Unknown: null, an external node.
+     */
+    public static function resolveTargets(): void
+    {
+        /** @var array<string, list<int>> $owners */
+        $owners = [];
+        foreach (ScannerGuardAgentIp::query()->toBase()->get(['ip', 'agent_id']) as $row) {
+            $owners[(string) $row->ip][] = (int) $row->agent_id;
+        }
+
+        DB::transaction(function () use ($owners): void {
+            $targets = ScannerGuardAgentDependency::query()->toBase()->distinct()->pluck('to_ip');
+
+            foreach ($targets as $ip) {
+                $ip = (string) $ip;
+                $query = fn () => ScannerGuardAgentDependency::query()->where('to_ip', $ip);
+
+                if (IpUtils::checkIp($ip, self::LOOPBACK)) {
+                    $query()->update(['target_agent_id' => DB::raw('agent_id')]);
+
+                    continue;
+                }
+
+                $ids = array_values(array_unique($owners[$ip] ?? []));
+
+                if (count($ids) === 1) {
+                    $query()->update(['target_agent_id' => $ids[0]]);
+
+                    continue;
+                }
+
+                $query()->whereNotIn('agent_id', $ids)->update(['target_agent_id' => null]);
+
+                if ($ids !== []) {
+                    $query()->whereIn('agent_id', $ids)->update(['target_agent_id' => DB::raw('agent_id')]);
+                }
+            }
+        });
+    }
+}

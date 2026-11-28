@@ -1,0 +1,33 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            $table->string('hostname', 255)->nullable()->after('source');
+            $table->string('role', 30)->nullable()->after('hostname');
+            $table->unsignedInteger('cpu_cores')->nullable()->after('os');
+            $table->decimal('mem_gb', 10, 2)->nullable()->after('cpu_cores');
+            $table->json('metrics')->nullable()->after('mem_gb');
+            // Seconds between the agent's snapshots, for the stale check.
+            $table->unsignedInteger('snapshot_interval')->nullable()->after('metrics');
+            // collected_at of the newest snapshot received (older ones are refused)
+            // and of the one the normalized state comes from.
+            // dateTime: avoids MySQL's implicit ON UPDATE CURRENT_TIMESTAMP.
+            $table->dateTime('snapshot_at')->nullable()->after('snapshot_interval');
+            $table->dateTime('inventory_at')->nullable()->after('snapshot_at');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            $table->dropColumn(['hostname', 'role', 'cpu_cores', 'mem_gb', 'metrics', 'snapshot_interval', 'snapshot_at', 'inventory_at']);
+        });
+    }
+};
