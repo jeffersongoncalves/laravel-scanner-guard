@@ -10,6 +10,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgent;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDependency;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFinding;
@@ -121,13 +122,18 @@ class NormalizeAgentSnapshot implements ShouldQueue
         $firstSeen = ScannerGuardAgentFinding::query()->where('agent_id', $id)->toBase()->pluck('first_seen_at', 'key')->all();
         $collectedAt = $snapshot->collected_at;
 
+        // inventory.ignore_findings: what you decided to live with never shows up.
+        $ignore = (array) config('scanner-guard.inventory.ignore_findings', []);
+        $ignored = array_values(array_merge((array) ($ignore['*'] ?? []), (array) ($ignore[$agent->source] ?? [])));
+        $findings = array_values(array_filter((array) $data['findings'], fn (array $f): bool => $ignored === [] || ! Str::is($ignored, (string) $f['id'])));
+
         $this->put(ScannerGuardAgentFinding::class, $id, array_map(fn (array $f): array => [
             'key' => $f['id'],
             'severity' => $f['severity'],
             'title' => $f['title'],
             'evidence' => $f['evidence'] ?? null,
             'first_seen_at' => (isset($firstSeen[$f['id']]) ? Carbon::parse($firstSeen[$f['id']])->min($collectedAt) : $collectedAt)->format('Y-m-d H:i:s'),
-        ], (array) $data['findings']));
+        ], $findings));
     }
 
     /**
