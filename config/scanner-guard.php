@@ -478,7 +478,8 @@ return [
 
         // Public IP per source, over the address its requests come from: for
         // servers that all leave through one NAT address but each answer on
-        // their own public IP. E.g. ['web-01' => '203.0.113.10'].
+        // their own public IP, or several. E.g. ['web-01' => '203.0.113.10',
+        // 'web-02' => ['203.0.113.11', '203.0.113.12']]; public_ip keeps the first.
         'public_ips' => [],
 
         'topology' => [
