@@ -23,6 +23,7 @@ use InvalidArgumentException;
 use JeffersonGoncalves\ScannerGuard\Contracts\DenylistSink;
 use JeffersonGoncalves\ScannerGuard\Events\AgentEventRecorded;
 use JeffersonGoncalves\ScannerGuard\Jobs\SyncDenylist;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgent;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDiagnosis;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentEvent;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentMetric;
@@ -50,6 +51,9 @@ class ScannerGuard
 
     /** @var array<class-string, bool> see hasTable() */
     protected array $tables = [];
+
+    /** @var array<string, bool> see hasAgentColumn() */
+    protected array $agentColumns = [];
 
     public function cache(): Repository
     {
@@ -181,7 +185,68 @@ class ScannerGuard
             $denylist['offenses'] = $this->fleetOffenses();
         }
 
+        // Only while the agent runs an older version: once it reports the new one the key goes away.
+        if ($this->agentsCanUpdate()) {
+            $agent = ScannerGuardAgent::query()->where('source', $source)->first(['version', 'update_to']);
+
+            if ($agent?->update_to !== null && ($agent->version === null || version_compare($agent->version, $agent->update_to, '<'))) {
+                $denylist['update'] = ['version' => $agent->update_to];
+            }
+        }
+
         return $denylist;
+    }
+
+    /**
+     * Asks these agents (2.14.0+) to update to $version in their next pull:
+     * each downloads that release of scanner-guard-agent from GitHub, checks
+     * it and restarts on it, never going back to an older one. Clears their
+     * last update error. Returns how many agents were asked; 0 without the
+     * add_update migration.
+     *
+     * @param  list<string>  $sources
+     */
+    public function requestAgentUpdate(array $sources, string $version): int
+    {
+        if (! preg_match(ScannerGuardAgent::RELEASE_VERSION, $version)) {
+            throw new InvalidArgumentException("\"{$version}\" is not a scanner-guard-agent release version (like 2.14.0).");
+        }
+
+        if (! $this->agentsCanUpdate() || $sources === []) {
+            return 0;
+        }
+
+        return ScannerGuardAgent::query()->whereIn('source', $sources)->update(['update_to' => $version, 'update_error' => null]);
+    }
+
+    /**
+     * Whether the add_update_to_scanner_guard_agents migration ran, once per process.
+     */
+    public function agentsCanUpdate(): bool
+    {
+        return $this->hasAgentColumn('update_to');
+    }
+
+    /**
+     * Whether scanner_guard_agents has $column (an optional migration ran), once per process.
+     */
+    public function hasAgentColumn(string $column): bool
+    {
+        return $this->agentColumns[$column] ??= $this->hasTable(ScannerGuardAgent::class)
+            && rescue(fn (): bool => Schema::hasColumn((new ScannerGuardAgent)->getTable(), $column), false, report: false);
+    }
+
+    /**
+     * Stores the address an agent's request came from as its public IP (the
+     * add_public_ip migration): behind a NAT the server only knows its
+     * internal addresses. Needs the app's trusted proxies set when the
+     * central app sits behind a CDN or load balancer, or this is the proxy's.
+     */
+    public function recordAgentPublicIp(ScannerGuardAgent $agent, ?string $ip): void
+    {
+        if ($ip !== null && $this->hasAgentColumn('public_ip') && filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+            $agent->update(['public_ip' => $this->canonicalIp($ip)]);
+        }
     }
 
     /**

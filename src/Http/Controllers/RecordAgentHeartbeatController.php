@@ -37,6 +37,8 @@ class RecordAgentHeartbeatController
             'os' => ['nullable', 'string', 'max:100'],
             'addresses' => ['nullable', 'array', 'max:32'],
             'addresses.*' => ['ip'],
+            // Why the last update asked of it failed (agent 2.14.0+).
+            'update_error' => ['nullable', 'string', 'max:2000'],
         ])->validate();
 
         abort_unless($scannerGuard->cache()->add("scanner-guard:nonce:{$signature}", true, $tolerance * 2), 409);
@@ -56,7 +58,7 @@ class RecordAgentHeartbeatController
             $host['addresses'] = array_values($host['addresses']);
         }
 
-        ScannerGuardAgent::query()->updateOrCreate(['source' => $data['source']], $host + [
+        $agent = ScannerGuardAgent::query()->updateOrCreate(['source' => $data['source']], $host + [
             'version' => $data['version'] ?? null,
             'rules' => array_values($data['rules'] ?? []),
             'active_bans' => (int) ($data['active_bans'] ?? 0),
@@ -65,6 +67,16 @@ class RecordAgentHeartbeatController
                 : null,
             'last_seen_at' => now(),
         ]);
+
+        $scannerGuard->recordAgentPublicIp($agent, $request->ip());
+
+        // Only after the add_update migration. Done once the agent runs the release.
+        if ($scannerGuard->agentsCanUpdate()) {
+            $agent->update([
+                'update_error' => $data['update_error'] ?? null,
+                'update_to' => $agent->isUpdatePending() ? $agent->update_to : null,
+            ]);
+        }
 
         return response()->noContent();
     }

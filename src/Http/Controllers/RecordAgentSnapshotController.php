@@ -55,6 +55,8 @@ class RecordAgentSnapshotController
             );
         });
 
+        $scannerGuard->recordAgentPublicIp($snapshot->agent, $request->ip());
+
         NormalizeAgentSnapshot::dispatch($snapshot->id)->onQueue(config('scanner-guard.inventory.queue'));
 
         return response()->noContent(202);
