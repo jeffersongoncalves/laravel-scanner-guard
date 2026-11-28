@@ -52,6 +52,8 @@ abstract class TestCase extends Orchestra
                 'driver' => 'sqlite',
                 'database' => ':memory:',
                 'prefix' => '',
+                // As Laravel's own sqlite connection, so cascades run like on MySQL/PostgreSQL.
+                'foreign_key_constraints' => true,
             ];
         }
 

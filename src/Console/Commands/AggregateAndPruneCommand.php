@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDiagnosis;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentEvent;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentMetric;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentSnapshot;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardBan;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardDiagnosisRequest;
 use JeffersonGoncalves\ScannerGuard\ScannerGuard;
@@ -153,6 +154,14 @@ class AggregateAndPruneCommand extends Command
 
         if ($scannerGuard->hasTable(ScannerGuardDiagnosisRequest::class)) {
             ScannerGuardDiagnosisRequest::query()->where('created_at', '<', $cutoff)->delete();
+        }
+
+        // Raw snapshots: their own, much shorter retention. The normalized
+        // inventory stays, it's only ever the latest state.
+        if ($scannerGuard->hasTable(ScannerGuardAgentSnapshot::class)) {
+            ScannerGuardAgentSnapshot::query()
+                ->where('created_at', '<', now()->subDays((int) config('scanner-guard.inventory.snapshot_retention_days', 7)))
+                ->delete();
         }
     }
 }

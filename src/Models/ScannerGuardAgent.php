@@ -6,16 +6,27 @@ namespace JeffersonGoncalves\ScannerGuard\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
  * A server agent (scanner-guard-agent) as last reported by its heartbeat.
- * One row per source, updated on every heartbeat.
+ * One row per source, updated on every heartbeat. With snapshots (agent
+ * 2.11.0+) it is also the server of the inventory: host columns here, the
+ * rest in the has-many relations.
  *
  * @property int $id
  * @property string $source
+ * @property string|null $hostname
+ * @property string|null $role app, worker, db, legacy...
  * @property string|null $version
  * @property string|null $os
+ * @property int|null $cpu_cores
+ * @property string|null $mem_gb decimal
+ * @property array{cpu_pct?: float|int|null, mem_pct?: float|int|null, disk_pct?: float|int|null, uptime_days?: float|int|null}|null $metrics
+ * @property int|null $snapshot_interval seconds
+ * @property Carbon|null $snapshot_at collected_at of the newest snapshot received
+ * @property Carbon|null $inventory_at collected_at of the snapshot the inventory comes from
  * @property list<string>|null $addresses
  * @property list<string>|null $rules
  * @property int $active_bans
@@ -33,8 +44,16 @@ class ScannerGuardAgent extends Model
 
     protected $fillable = [
         'source',
+        'hostname',
+        'role',
         'version',
         'os',
+        'cpu_cores',
+        'mem_gb',
+        'metrics',
+        'snapshot_interval',
+        'snapshot_at',
+        'inventory_at',
         'addresses',
         'rules',
         'active_bans',
@@ -47,10 +66,67 @@ class ScannerGuardAgent extends Model
         return [
             'rules' => 'array',
             'addresses' => 'array',
+            'metrics' => 'array',
+            'cpu_cores' => 'integer',
+            'mem_gb' => 'decimal:2',
+            'snapshot_interval' => 'integer',
+            'snapshot_at' => 'datetime',
+            'inventory_at' => 'datetime',
             'active_bans' => 'integer',
             'started_at' => 'datetime',
             'last_seen_at' => 'datetime',
         ];
+    }
+
+    /** @return HasMany<ScannerGuardAgentSnapshot, $this> */
+    public function snapshots(): HasMany
+    {
+        return $this->hasMany(ScannerGuardAgentSnapshot::class, 'agent_id');
+    }
+
+    /** @return HasMany<ScannerGuardAgentIp, $this> */
+    public function ips(): HasMany
+    {
+        return $this->hasMany(ScannerGuardAgentIp::class, 'agent_id');
+    }
+
+    /** @return HasMany<ScannerGuardAgentService, $this> */
+    public function services(): HasMany
+    {
+        return $this->hasMany(ScannerGuardAgentService::class, 'agent_id');
+    }
+
+    /** @return HasMany<ScannerGuardAgentSystem, $this> */
+    public function systems(): HasMany
+    {
+        return $this->hasMany(ScannerGuardAgentSystem::class, 'agent_id');
+    }
+
+    /** @return HasMany<ScannerGuardAgentDependency, $this> */
+    public function dependencies(): HasMany
+    {
+        return $this->hasMany(ScannerGuardAgentDependency::class, 'agent_id');
+    }
+
+    /** @return HasMany<ScannerGuardAgentFinding, $this> */
+    public function findings(): HasMany
+    {
+        return $this->hasMany(ScannerGuardAgentFinding::class, 'agent_id');
+    }
+
+    /**
+     * No snapshot for stale_after_intervals times the agent's interval. False
+     * for an agent that never sent one (only heartbeats, older agents).
+     */
+    public function isInventoryStale(): bool
+    {
+        if ($this->snapshot_at === null) {
+            return false;
+        }
+
+        $interval = $this->snapshot_interval ?: (int) config('scanner-guard.inventory.default_interval', 300);
+
+        return $this->snapshot_at->lt(now()->subSeconds($interval * (int) config('scanner-guard.inventory.stale_after_intervals', 3)));
     }
 
     public function isOnline(int $staleAfter = self::STALE_AFTER): bool
