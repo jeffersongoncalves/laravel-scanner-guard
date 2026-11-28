@@ -72,8 +72,13 @@ return new class extends Migration
         Schema::create('scanner_guard_agent_findings', function (Blueprint $table) {
             $table->id();
             $table->foreignId('agent_id')->constrained('scanner_guard_agents')->cascadeOnDelete();
-            // The agent's id for the finding, stable across snapshots.
-            $table->string('key', 150);
+            // The agent's id for the finding, stable across snapshots. Case-sensitive, like
+            // the paths it may hold: under MySQL's default collation "disk:/Data" and
+            // "disk:/data" (two mounts) would collide on the unique key.
+            $key = $table->string('key', 150);
+            if (in_array(Schema::getConnection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+                $key->charset('utf8mb4')->collation('utf8mb4_bin');
+            }
             $table->string('severity', 10)->index();
             $table->string('title', 255);
             $table->text('evidence')->nullable();

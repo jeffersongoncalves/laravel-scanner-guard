@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace JeffersonGoncalves\ScannerGuard\Jobs;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Carbon;
@@ -56,7 +57,15 @@ class NormalizeAgentSnapshot implements ShouldQueue
             $this->replace($agent, $snapshot, $scannerGuard);
         });
 
-        static::resolveTargets();
+        // One resolution at a time, each reading the owners after its own commit:
+        // the last to run sees every server's IPs, so a slower worker can't
+        // leave targets from an older map behind.
+        $store = $scannerGuard->cache()->getStore();
+        if ($store instanceof LockProvider) {
+            $store->lock('scanner-guard:resolve-targets', 120)->block(60, fn () => static::resolveTargets());
+        } else {
+            static::resolveTargets(); // ponytail: no lock in this cache store; the next snapshot corrects a race
+        }
     }
 
     protected function replace(ScannerGuardAgent $agent, ScannerGuardAgentSnapshot $snapshot, ScannerGuard $scannerGuard): void

@@ -190,6 +190,15 @@ it('leaves an IP several servers report unresolved, unless it is the server itse
         ->and($target('c'))->toBeNull();
 });
 
+it('keeps finding ids that differ only by case apart (two mounts)', function () {
+    normalize('app-01', ['findings' => [
+        ['id' => 'disk:/Data', 'severity' => 'high', 'title' => 'Disk /Data at 90%'],
+        ['id' => 'disk:/data', 'severity' => 'high', 'title' => 'Disk /data at 91%'],
+    ]]);
+
+    expect(ScannerGuardAgentFinding::query()->orderBy('title')->pluck('key')->all())->toBe(['disk:/Data', 'disk:/data']);
+});
+
 it('does nothing for a snapshot pruned before the job ran', function () {
     NormalizeAgentSnapshot::dispatchSync(999);
 

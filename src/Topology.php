@@ -39,6 +39,7 @@ class Topology
 
         $ids = $agents->pluck('source', 'id')->all();
         $nodes = [];
+        $externals = []; // by node id, after the servers
         $edges = [];
         $findings = [];
         $summary = ['servers' => $agents->count(), 'systems' => 0, 'exposed_services' => 0, 'severe_findings' => 0];
@@ -63,16 +64,15 @@ class Topology
             }
 
             foreach ($agent->dependencies as $dep) {
-                $to = $dep->target_agent_id !== null && isset($ids[$dep->target_agent_id])
-                    ? $ids[$dep->target_agent_id]
-                    : 'external:'.$dep->to_ip;
+                $resolved = $dep->target_agent_id !== null && isset($ids[$dep->target_agent_id]);
+                $to = $resolved ? $ids[$dep->target_agent_id] : 'external:'.$dep->to_ip;
 
                 $key = implode("\0", [$agent->source, $to, $dep->kind, $dep->to_port]);
                 $edges[$key] ??= ['from' => $agent->source, 'to' => $to, 'kind' => $dep->kind, 'port' => $dep->to_port, 'from_systems' => []];
                 $edges[$key]['from_systems'][$dep->from] = true;
 
-                if (str_starts_with($to, 'external:') && ! isset($nodes[$to])) {
-                    $nodes[$to] = $this->externalNode($dep);
+                if (! $resolved) {
+                    $externals[$to] ??= $this->externalNode($dep);
                 }
             }
         }
@@ -82,7 +82,7 @@ class Topology
 
         return [
             'summary' => $summary,
-            'nodes' => array_values($nodes),
+            'nodes' => [...$nodes, ...array_values($externals)],
             'edges' => array_values(array_map(fn (array $e): array => [
                 'from' => $e['from'],
                 'to' => $e['to'],

@@ -160,6 +160,7 @@ it('creates the agent when it sent no heartbeat yet, and keeps the heartbeat col
 });
 
 it('counts a server as stale after three intervals without a snapshot', function () {
+    $this->freezeSecond(); // the boundary is exact: no request time may slip in
     postSnapshot(snapshot(['interval' => 60]))->assertStatus(202);
     $agent = ScannerGuardAgent::query()->sole();
 
