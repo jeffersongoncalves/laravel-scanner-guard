@@ -25,7 +25,7 @@ class Topology
      * @return array{
      *     summary: array{servers: int, systems: int, exposed_services: int, severe_findings: int},
      *     nodes: list<array<string, mixed>>,
-     *     edges: list<array{from: string, to: string, kind: string|null, port: int, systems_count: int}>,
+     *     edges: list<array{from: string, to: string, kind: string|null, port: int, systems_count: int, systems: list<string>}>,
      *     findings: list<array<string, mixed>>,
      * }
      */
@@ -99,6 +99,8 @@ class Topology
                 'kind' => $e['kind'],
                 'port' => $e['port'],
                 'systems_count' => count($e['from_systems']),
+                // Which sites or processes of the server use it (a site's domain, a process name).
+                'systems' => array_map('strval', array_keys($e['from_systems'])),
             ], $edges)),
             'findings' => $findings,
         ];

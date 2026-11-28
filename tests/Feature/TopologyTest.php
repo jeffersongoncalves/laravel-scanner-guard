@@ -70,9 +70,9 @@ it('builds the fleet map', function () {
         ->and($nodes['external:203.0.113.9'])->toMatchArray(['type' => 'external', 'ip' => '203.0.113.9', 'role' => 'external', 'services' => []]);
 
     expect(collect($map['edges'])->sortBy(fn ($e) => $e['to'].$e['port'])->values()->all())->toBe([
-        ['from' => 'app-01', 'to' => 'app-01', 'kind' => 'redis', 'port' => 6379, 'systems_count' => 1],
-        ['from' => 'app-01', 'to' => 'db-01', 'kind' => 'mysql', 'port' => 3306, 'systems_count' => 2],
-        ['from' => 'app-01', 'to' => 'external:203.0.113.9', 'kind' => 'http', 'port' => 443, 'systems_count' => 1],
+        ['from' => 'app-01', 'to' => 'app-01', 'kind' => 'redis', 'port' => 6379, 'systems_count' => 1, 'systems' => ['shop.test']],
+        ['from' => 'app-01', 'to' => 'db-01', 'kind' => 'mysql', 'port' => 3306, 'systems_count' => 2, 'systems' => ['shop.test', 'blog.test']],
+        ['from' => 'app-01', 'to' => 'external:203.0.113.9', 'kind' => 'http', 'port' => 443, 'systems_count' => 1, 'systems' => ['php-fpm8.3']],
     ]);
 
     expect(collect($map['findings'])->map(fn ($f) => $f['severity'].' '.$f['server'].' '.$f['key'])->all())->toBe([
