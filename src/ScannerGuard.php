@@ -241,14 +241,27 @@ class ScannerGuard
      * add_public_ip migration): behind a NAT the server only knows its
      * internal addresses. Needs the app's trusted proxies set when the
      * central app sits behind a CDN or load balancer, or this is the proxy's.
-     * An IP set for the source in inventory.public_ips wins: servers that
-     * leave through one shared NAT address but each answer on their own.
+     * An entry for the source in inventory.public_ips wins: servers that
+     * leave through one shared NAT address but each answer on their own. An
+     * invalid (or null) entry clears it rather than falling back to the NAT's.
      */
     public function recordAgentPublicIp(ScannerGuardAgent $agent, ?string $ip): void
     {
-        $ip = ((array) config('scanner-guard.inventory.public_ips', []))[$agent->source] ?? $ip;
+        $overrides = (array) config('scanner-guard.inventory.public_ips', []);
 
-        if (is_string($ip) && $this->hasAgentColumn('public_ip') && filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+        if (array_key_exists($agent->source, $overrides)) {
+            $override = $overrides[$agent->source];
+
+            if ($this->hasAgentColumn('public_ip')) {
+                $agent->update(['public_ip' => is_string($override) && filter_var($override, FILTER_VALIDATE_IP) !== false
+                    ? $this->canonicalIp($override)
+                    : null]);
+            }
+
+            return;
+        }
+
+        if ($ip !== null && $this->hasAgentColumn('public_ip') && filter_var($ip, FILTER_VALIDATE_IP) !== false) {
             $agent->update(['public_ip' => $this->canonicalIp($ip)]);
         }
     }
