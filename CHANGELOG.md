@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.13.0 - 2026-11-28
+
+- **Agent updates**: `ScannerGuard::requestAgentUpdate($sources, $version)` (a release version only) asks agents to update; while an agent runs an older version its pull carries `"update": {"version": ...}`, and scanner-guard-agent 2.14.0+ installs that GitHub release (checksum checked, never a downgrade) and restarts. The heartbeat stores `update_error` and clears `update_to` once the agent runs it. Migration `add_update_to_scanner_guard_agents_table`.
+- **Public IP**: heartbeats and snapshots store the request's address as `public_ip`, the server's only public address behind a NAT (set the app's trusted proxies behind a CDN or load balancer). Dependencies pointing to a server by its public IP resolve to it; topology nodes carry it. Migration `add_public_ip_to_scanner_guard_agents_table`.
+- **Groups and tags** per agent, set in the panel: `withTag()`, `allTags()`, and `Topology::build(group:, tag:)` / `?group=&tag=` narrow the map, still naming the servers outside the filter. Migration `add_labels_to_scanner_guard_agents_table`. (#67)
+
 ## 2.12.0 - 2026-11-28
 
 - Server inventory from scanner-guard-agent 2.13.0+ snapshots: `POST {http.server.path}/snapshots` takes a signed, full snapshot of a server (host, metrics, services, systems, dependencies, findings), refuses one older than the server's last, stores it and hands it to `NormalizeAgentSnapshot`, which replaces the server's whole inventory in one transaction and resolves every dependency of the fleet to the server owning its IP, whatever order the servers report in. Run the new `add_inventory_to_scanner_guard_agents_table` and `create_scanner_guard_inventory_tables` migrations and keep a queue worker running (`inventory.queue`). Raw snapshots are pruned after `inventory.snapshot_retention_days` (7); a server without a snapshot for 3 intervals is stale.
@@ -86,6 +92,7 @@ $ban->evidence; // ['<ip> - [25/Nov/2026:22:19:53 -0300] "GET /.env.staging HTTP
 
 
 
+
 ```
 - Up to 20 lines of 1024 characters per ban; anything else is refused with `422`.
 - Hidden from `toArray()` / `toJson()`, like `ip`. The lines come from the attacker (query strings, User-Agents): escape them when displaying them.
@@ -123,6 +130,7 @@ A config published earlier has no line reading the new env. Add it to its `http`
 
 ```php
 'require_signed_response' => env('SCANNER_GUARD_HTTP_REQUIRE_SIGNED_RESPONSE', false),
+
 
 
 
@@ -197,6 +205,7 @@ php artisan migrate
 
 
 
+
 ```
 A config published earlier still defaults `purge_expired_after_days` to `0`: update that line, or set `SCANNER_GUARD_PURGE_EXPIRED_AFTER_DAYS`, to keep the history. After rotating `APP_KEY`, keep the old key in `APP_PREVIOUS_KEYS` to read stored IPs.
 
@@ -223,6 +232,7 @@ Publish and run the new migration on the central app:
 ```bash
 php artisan vendor:publish --tag="scanner-guard-migrations"
 php artisan migrate
+
 
 
 
@@ -393,6 +403,7 @@ php artisan migrate
 
 
 
+
 ```
 It is a no-op when `scanner_guard_blocklist` already exists, so apps that ran the one from `filament-scanner-guard` keep their rows. Rolling it back keeps the table for the same reason. Nothing else is required; without the migration the package keeps working from the config lists.
 
@@ -469,6 +480,7 @@ php artisan migrate
 
 
 
+
 ```
 ## 1.4.0 - 2026-10-28
 
@@ -520,6 +532,7 @@ Stats written by earlier releases are keyed by expiry day. Run once right after 
 
 ```bash
 php artisan scanner-guard:aggregate-and-prune --rebuild
+
 
 
 
