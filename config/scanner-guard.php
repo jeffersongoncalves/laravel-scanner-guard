@@ -471,6 +471,11 @@ return [
         'stale_after_intervals' => 3,
         'queue' => env('SCANNER_GUARD_INVENTORY_QUEUE'),
 
+        // Public IP per source, over the address its requests come from: for
+        // servers that all leave through one NAT address but each answer on
+        // their own public IP. E.g. ['web-01' => '203.0.113.10'].
+        'public_ips' => [],
+
         'topology' => [
             'path' => env('SCANNER_GUARD_TOPOLOGY_PATH', 'scanner-guard/topology'),
             'middleware' => ['web', 'auth'],

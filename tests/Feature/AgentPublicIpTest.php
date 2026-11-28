@@ -40,6 +40,17 @@ it('stores where the agent heartbeats come from as its public IP', function () {
     expect($agent->refresh()->public_ip)->toBe('2001:db8::7');
 });
 
+it('keeps the public IP set for the source over the shared NAT address', function () {
+    config(['scanner-guard.inventory.public_ips' => ['nat-01' => '198.51.100.10', 'bad' => 'not-an-ip']]);
+
+    heartbeatFrom('203.0.113.7')->assertNoContent();
+    heartbeatFrom('203.0.113.7', 'nat-02')->assertNoContent();
+    heartbeatFrom('203.0.113.7', 'bad')->assertNoContent();
+
+    expect(ScannerGuardAgent::query()->orderBy('source')->pluck('public_ip', 'source')->all())
+        ->toBe(['bad' => null, 'nat-01' => '198.51.100.10', 'nat-02' => '203.0.113.7']);
+});
+
 it('resolves dependencies that point to a server by its public IP', function () {
     heartbeatFrom('203.0.113.7', 'db-01')->assertNoContent();
     normalize('db-01', ['host' => ['hostname' => 'db-01', 'ips' => ['10.0.0.5']]]);

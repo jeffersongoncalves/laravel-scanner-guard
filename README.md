@@ -754,6 +754,14 @@ With the `add_public_ip_to_scanner_guard_agents_table` migration, every heartbea
 the address the agent's request came from as `public_ip`: behind a NAT, the server only knows its
 internal addresses (`addresses`). Behind a CDN or load balancer, set the app's trusted proxies, or this
 is the proxy's address. Dependencies pointing to a server by its public IP resolve to it on the map.
+Servers that all leave through one NAT address but each answer on their own public IP get it set by
+source, and it wins over the request's address:
+
+```php
+'inventory' => [
+    'public_ips' => ['web-01' => '203.0.113.10', 'web-02' => '203.0.113.11'],
+],
+```
 
 With the `add_labels_to_scanner_guard_agents_table` migration, each agent can get a `group`
 (production, a client...) and `tags` (stored trimmed, lower-cased, sorted). They are set in the panel,
