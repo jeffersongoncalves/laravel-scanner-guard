@@ -733,7 +733,7 @@ diagnoses older than `retention_days`.
 
 ##### Inventory and the fleet map
 
-Agents 2.11.0+ also POST, signed, a full snapshot of their server every 5 minutes to
+Agents 2.13.0+ also POST, signed, a full snapshot of their server every 5 minutes to
 `{http.server.path}/snapshots`: host and metrics, listening services, sites and workers,
 dependencies (database, Redis, outgoing connections) and security findings. Never a diff, and never
 a password or `.env` value but the database and Redis host and port. Run the

@@ -451,7 +451,7 @@ return [
     | Inventory (central app only)
     |--------------------------------------------------------------------------
     |
-    | scanner-guard-agent 2.11.0+ posts a full snapshot of its server (services,
+    | scanner-guard-agent 2.13.0+ posts a full snapshot of its server (services,
     | sites, dependencies, findings) to <http.server.path>/snapshots. The raw
     | snapshots are kept snapshot_retention_days (pruned by aggregate-and-prune);
     | the normalized state is replaced on every snapshot and kept until the

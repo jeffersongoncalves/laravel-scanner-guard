@@ -12,7 +12,7 @@ use JeffersonGoncalves\ScannerGuard\ScannerGuard;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Receives full server snapshots from scanner-guard-agent 2.11.0+, stores
+ * Receives full server snapshots from scanner-guard-agent 2.13.0+, stores
  * them as received and leaves the normalizing to NormalizeAgentSnapshot.
  * Only registered when scanner-guard.http.server.enabled is true; 404 (the
  * agent stops sending) until the inventory migrations run.

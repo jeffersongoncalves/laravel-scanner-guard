@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * A full snapshot of one server, as posted by scanner-guard-agent 2.11.0+.
+ * A full snapshot of one server, as posted by scanner-guard-agent 2.13.0+.
  * Validated keys only; NormalizeAgentSnapshot turns it into the agent's
  * services, systems, dependencies and findings.
  *
