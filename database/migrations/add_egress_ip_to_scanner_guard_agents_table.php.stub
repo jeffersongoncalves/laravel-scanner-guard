@@ -1,0 +1,24 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            // The address the agent's requests come from (the NAT it leaves through),
+            // always; public_ip is where it answers, which inventory.public_ips can set.
+            $table->string('egress_ip', 45)->nullable()->after('public_ip');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('scanner_guard_agents', function (Blueprint $table) {
+            $table->dropColumn('egress_ip');
+        });
+    }
+};

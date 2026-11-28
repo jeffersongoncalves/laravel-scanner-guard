@@ -244,9 +244,15 @@ class ScannerGuard
      * An entry for the source in inventory.public_ips wins: servers that
      * leave through one shared NAT address but each answer on their own. An
      * invalid (or null) entry clears it rather than falling back to the NAT's.
+     * The request's address is always kept as egress_ip (the add_egress_ip
+     * migration): where the server's connections leave from.
      */
     public function recordAgentPublicIp(ScannerGuardAgent $agent, ?string $ip): void
     {
+        if ($ip !== null && $this->hasAgentColumn('egress_ip') && filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+            $agent->update(['egress_ip' => $this->canonicalIp($ip)]);
+        }
+
         $overrides = (array) config('scanner-guard.inventory.public_ips', []);
 
         if (array_key_exists($agent->source, $overrides)) {
