@@ -48,6 +48,30 @@ it('keeps the host even without store_details, and refuses what is no host', fun
         ->and($guard->cleanHost('[2001:db8::1]'))->toBe('[2001:db8::1]');
 });
 
+it('fills in the host of older bans from their log lines', function () {
+    config(['scanner-guard.store_details' => true]);
+    $line = fn (string $host) => '<ip> - [29/Nov/2026:00:10:00 +0000] "GET /.env HTTP/1.1" 403 rule=dotfile host='.$host.' "curl"';
+    $old = fn (array $evidence, $at = null) => ScannerGuardBan::query()->create([
+        'ip_hash' => bin2hex(random_bytes(8)), 'reason' => 'web_attack', 'matched_value' => 'x', 'hit_count' => 3,
+        'banned_at' => $at ?? now(), 'expires_at' => now()->addDay(), 'evidence' => $evidence,
+    ]);
+
+    $shop = $old([$line('shop.example.com'), $line('shop.example.com'), $line('blog.example.com')]);
+    $ssh = $old(['Failed password for root from <ip> port 22']);
+    $older = $old([$line('old.example.com')], now()->subDays(40));
+    $set = ScannerGuardBan::query()->create(['ip_hash' => 'x', 'reason' => 'web_attack', 'matched_value' => 'x', 'hit_count' => 1, 'banned_at' => now(), 'expires_at' => now()->addDay(), 'host' => 'kept.example.com', 'evidence' => [$line('other.example.com')]]);
+
+    $this->artisan('scanner-guard:backfill-hosts', ['--days' => 30, '--dry-run' => true])->expectsOutputToContain('Would fill in 1 bans')->assertSuccessful();
+    expect($shop->refresh()->host)->toBeNull();
+
+    $this->artisan('scanner-guard:backfill-hosts', ['--days' => 30])->expectsOutputToContain('Filled in 1 bans; 1 have no host=')->assertSuccessful();
+    expect([$shop->refresh()->host, $ssh->refresh()->host, $older->refresh()->host, $set->refresh()->host])
+        ->toBe(['shop.example.com', null, null, 'kept.example.com']);
+
+    $this->artisan('scanner-guard:backfill-hosts')->assertSuccessful();
+    expect($older->refresh()->host)->toBe('old.example.com');
+});
+
 it('counts the bans per site attacked, most first, over the last days', function () {
     $guard = app(ScannerGuard::class);
     $ban = fn (string $ip, string $host, $at) => $guard->recordForwardedBan($ip, 'web_attack', 'x', 3, $at, $at->copy()->addDay(), 1, 'web-01', null, null, $host);
