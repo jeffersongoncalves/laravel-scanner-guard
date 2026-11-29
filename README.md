@@ -283,6 +283,14 @@ app(\JeffersonGoncalves\ScannerGuard\ScannerGuard::class)->bansByHost(days: 30, 
 // ['shop.example.com' => 41, 'blog.example.com' => 12, ...]
 ```
 
+The bans stored before the migration can get theirs from the log lines kept with them (agent bans,
+`store_details` on); the others have nothing that says the site:
+
+```bash
+php artisan scanner-guard:backfill-hosts --dry-run   # how many it would fill in, per site
+php artisan scanner-guard:backfill-hosts --days=90
+```
+
 ### Unbanning
 
 ```php

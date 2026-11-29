@@ -7,6 +7,7 @@ namespace JeffersonGoncalves\ScannerGuard;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Route;
 use JeffersonGoncalves\ScannerGuard\Console\Commands\AggregateAndPruneCommand;
+use JeffersonGoncalves\ScannerGuard\Console\Commands\BackfillHostsCommand;
 use JeffersonGoncalves\ScannerGuard\Console\Commands\BanReportCommand;
 use JeffersonGoncalves\ScannerGuard\Console\Commands\ImportCommand;
 use JeffersonGoncalves\ScannerGuard\Console\Commands\PullDenylistCommand;
@@ -61,6 +62,7 @@ class ScannerGuardServiceProvider extends PackageServiceProvider
                 ImportCommand::class,
                 BanReportCommand::class,
                 WhoisCommand::class,
+                BackfillHostsCommand::class,
             ]);
     }
 
