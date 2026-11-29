@@ -145,7 +145,9 @@ class NormalizeAgentSnapshot implements ShouldQueue
             (array) ($ignore[$agent->source] ?? []),
             $scannerGuard->hasTable(ScannerGuardFindingMute::class) ? ScannerGuardFindingMute::patternsFor($agent->source) : [],
         ));
-        $findings = array_values(array_filter((array) $data['findings'], fn (array $f): bool => $ignored === [] || ! Str::is($ignored, (string) $f['id'])));
+        // Plus what scanner-guard:ip-reputation found about its public IPs, so it is muted, alerted and kept in history like the rest.
+        $reported = [...(array) $data['findings'], ...$scannerGuard->reputationFindings($agent)];
+        $findings = array_values(array_filter($reported, fn (array $f): bool => $ignored === [] || ! Str::is($ignored, (string) $f['id'])));
 
         if ($scannerGuard->hasTable(ScannerGuardAgentFindingHistory::class)) {
             $this->recordHistory($agent, $findings, $collectedAt);

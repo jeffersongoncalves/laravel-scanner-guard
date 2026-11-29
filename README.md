@@ -270,6 +270,34 @@ php artisan scanner-guard:whois 203.0.113.0/24 --limit=10
 period) and flags the ranges already in the blocklist. `whois` lists the banned IPs of a range with
 their owner, network name and country; it needs the `whois` binary on the server.
 
+### IP health (VirusTotal)
+
+Install [laravel-ip-reputation](https://github.com/jeffersongoncalves/laravel-ip-reputation) and set
+its key to check IPs against VirusTotal:
+
+```bash
+composer require jeffersongoncalves/laravel-ip-reputation
+```
+
+```dotenv
+VIRUSTOTAL_API_KEY=your-key
+```
+
+```bash
+php artisan scanner-guard:ip-reputation                     # every public IP of the fleet
+php artisan scanner-guard:ip-reputation 198.51.100.7 --fresh # any IP, a banned one say
+```
+
+On the central app the fleet check runs daily on its own. A server whose public IP is flagged by at
+least `inventory.ip_reputation.threshold` engines gets a finding `ip-reputation:<ip>`
+(`inventory.ip_reputation.severity`, `high` by default) at its next snapshot: it is alerted, muted
+and kept in history like the agent's own findings, and closes once the IP is clean again.
+
+A free VirusTotal key allows 4 lookups a minute and 500 a day. Results are cached a day, so the fleet
+costs one lookup per public IP a day; past 4 IPs the command waits for the next minute, and it stops
+(leaving the rest for the next run) when the daily quota is spent. `SCANNER_GUARD_IP_REPUTATION=false`
+turns it off.
+
 ### Which sites are attacked
 
 With the `add_host_to_scanner_guard_bans_table` migration, each ban keeps the site that was attacked

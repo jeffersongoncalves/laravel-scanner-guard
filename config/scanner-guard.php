@@ -494,6 +494,18 @@ return [
             'severities' => ['critical', 'high'],
         ],
 
+        // With jeffersongoncalves/laravel-ip-reputation installed (and its
+        // VIRUSTOTAL_API_KEY set): scanner-guard:ip-reputation checks the
+        // fleet's public IPs daily, and each one flagged by at least
+        // `threshold` engines becomes a finding (ip-reputation:<ip>) on its
+        // server at the next snapshot. Free VirusTotal key: 4 lookups/min,
+        // 500/day; results are cached a day, so a fleet costs one lookup per IP a day.
+        'ip_reputation' => [
+            'enabled' => env('SCANNER_GUARD_IP_REPUTATION', true),
+            'threshold' => 1,
+            'severity' => 'high',
+        ],
+
         'topology' => [
             'path' => env('SCANNER_GUARD_TOPOLOGY_PATH', 'scanner-guard/topology'),
             'middleware' => ['web', 'auth'],

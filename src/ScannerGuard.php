@@ -334,6 +334,66 @@ class ScannerGuard
     }
 
     /**
+     * The agent's public IPs (see agentPublicIps()), [] before the add_public_ip migration.
+     *
+     * @return list<string>
+     */
+    public function publicIpsOf(ScannerGuardAgent $agent): array
+    {
+        if (! $this->hasAgentColumn('public_ip')) {
+            return [];
+        }
+
+        return $this->agentPublicIps($agent->source, $agent->public_ip, $this->hasAgentColumn('public_ips') ? $agent->public_ips : null);
+    }
+
+    /** Cache key of the last verdict scanner-guard:ip-reputation got for $ip. */
+    public function ipReputationKey(string $ip): string
+    {
+        return 'scanner-guard:ip-reputation:'.$this->canonicalIp($ip);
+    }
+
+    /**
+     * A finding for each public IP of the agent that its last reputation
+     * check (scanner-guard:ip-reputation) flagged as malicious. Reads only
+     * the stored verdicts: no API call, no quota spent.
+     *
+     * @return list<array{id: string, severity: string, title: string, evidence: string}>
+     */
+    public function reputationFindings(ScannerGuardAgent $agent): array
+    {
+        $config = (array) config('scanner-guard.inventory.ip_reputation', []);
+
+        if (! ($config['enabled'] ?? true)) {
+            return [];
+        }
+
+        $findings = [];
+        foreach ($this->publicIpsOf($agent) as $ip) {
+            $verdict = $this->cache()->get($this->ipReputationKey($ip));
+
+            if (! is_array($verdict) || (int) ($verdict['malicious'] ?? 0) < (int) ($config['threshold'] ?? 1)) {
+                continue;
+            }
+
+            $findings[] = [
+                'id' => "ip-reputation:{$ip}",
+                'severity' => (string) ($config['severity'] ?? 'high'),
+                'title' => "Public IP {$ip} flagged as malicious by {$verdict['provider']}",
+                'evidence' => sprintf(
+                    '%d malicious, %d suspicious; reputation %s; checked %s',
+                    (int) $verdict['malicious'],
+                    (int) ($verdict['suspicious'] ?? 0),
+                    $verdict['score'] ?? '-',
+                    $verdict['checked_at'] ?? '-',
+                ),
+            ];
+        }
+
+        return $findings;
+    }
+
+    /**
      * The valid IPs of the source's inventory.public_ips entry, canonical and
      * in order; null when it has no entry (an invalid one gives []).
      *

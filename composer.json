@@ -26,12 +26,16 @@
         "jeffersongoncalves/laravel-visitor-fingerprint": "^1.0"
     },
     "require-dev": {
+        "jeffersongoncalves/laravel-ip-reputation": "^1.0",
         "jeffersongoncalves/pest-plugin-database-migrations": "^1.0",
         "larastan/larastan": "^3.0",
         "laravel/pint": "^1.24",
         "orchestra/testbench": "^10.0|^11.0",
         "pestphp/pest": "^3.0|^4.0",
         "pestphp/pest-plugin-laravel": "^3.0|^4.0"
+    },
+    "suggest": {
+        "jeffersongoncalves/laravel-ip-reputation": "Daily VirusTotal health check of the fleet's public IPs (scanner-guard:ip-reputation)"
     },
     "autoload": {
         "psr-4": {

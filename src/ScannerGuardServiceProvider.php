@@ -6,10 +6,12 @@ namespace JeffersonGoncalves\ScannerGuard;
 
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Route;
+use JeffersonGoncalves\IpReputation\IpReputation;
 use JeffersonGoncalves\ScannerGuard\Console\Commands\AggregateAndPruneCommand;
 use JeffersonGoncalves\ScannerGuard\Console\Commands\BackfillHostsCommand;
 use JeffersonGoncalves\ScannerGuard\Console\Commands\BanReportCommand;
 use JeffersonGoncalves\ScannerGuard\Console\Commands\ImportCommand;
+use JeffersonGoncalves\ScannerGuard\Console\Commands\IpReputationCommand;
 use JeffersonGoncalves\ScannerGuard\Console\Commands\PullDenylistCommand;
 use JeffersonGoncalves\ScannerGuard\Console\Commands\SyncDenylistCommand;
 use JeffersonGoncalves\ScannerGuard\Console\Commands\WhoisCommand;
@@ -63,6 +65,7 @@ class ScannerGuardServiceProvider extends PackageServiceProvider
                 BanReportCommand::class,
                 WhoisCommand::class,
                 BackfillHostsCommand::class,
+                IpReputationCommand::class,
             ]);
     }
 
@@ -118,6 +121,12 @@ class ScannerGuardServiceProvider extends PackageServiceProvider
 
             if (config('scanner-guard.auto_prune', true)) {
                 $schedule->command(AggregateAndPruneCommand::class)->daily();
+            }
+
+            // Optional package: only when installed. It may wait a minute
+            // between lookups (free VirusTotal key), so in the background.
+            if (class_exists(IpReputation::class) && config('scanner-guard.inventory.ip_reputation.enabled', true)) {
+                $schedule->command(IpReputationCommand::class)->daily()->withoutOverlapping()->runInBackground();
             }
         });
     }

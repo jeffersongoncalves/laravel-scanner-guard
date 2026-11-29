@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace JeffersonGoncalves\ScannerGuard\Tests;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use JeffersonGoncalves\IpReputation\IpReputationServiceProvider;
 use JeffersonGoncalves\PestPluginDatabaseMigrations\LoadsPackageMigrations;
 use JeffersonGoncalves\ScannerGuard\ScannerGuardServiceProvider;
 use JeffersonGoncalves\VisitorFingerprint\VisitorFingerprintServiceProvider;
@@ -19,6 +20,7 @@ abstract class TestCase extends Orchestra
     {
         return [
             VisitorFingerprintServiceProvider::class,
+            IpReputationServiceProvider::class,
             ScannerGuardServiceProvider::class,
         ];
     }
