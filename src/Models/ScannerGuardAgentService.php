@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $bind the address it listens on
  * @property string|null $version
  * @property string|null $manager systemd, supervisor...
+ * @property string|null $firewall who a firewall lets reach it ("ufw: 10.0.0.5"), when it restricts a public bind
  * @property-read ScannerGuardAgent $agent
  */
 class ScannerGuardAgentService extends Model
@@ -29,7 +30,7 @@ class ScannerGuardAgentService extends Model
 
     protected $table = 'scanner_guard_agent_services';
 
-    protected $fillable = ['agent_id', 'name', 'protocol', 'port', 'bind', 'version', 'manager'];
+    protected $fillable = ['agent_id', 'name', 'protocol', 'port', 'bind', 'version', 'manager', 'firewall'];
 
     protected function casts(): array
     {
@@ -48,13 +49,16 @@ class ScannerGuardAgentService extends Model
     /**
      * Listens on every address, on a port other than the web ones, and isn't
      * sshd (on 22 or any other port): as for the agent's findings, it is
-     * meant to be reached, and the agent's ssh rule guards it.
+     * meant to be reached, and the agent's ssh rule guards it. Nor a service a
+     * firewall only lets chosen addresses reach (agent 2.18.0+, the
+     * add_firewall migration).
      */
     public function isExposed(): bool
     {
         return in_array($this->bind, ['0.0.0.0', '::'], true)
             && $this->port !== null
             && ! in_array($this->port, self::WEB_PORTS, true)
-            && ! in_array($this->name, self::REACHABLE_SERVICES, true);
+            && ! in_array($this->name, self::REACHABLE_SERVICES, true)
+            && blank($this->getAttribute('firewall'));
     }
 }

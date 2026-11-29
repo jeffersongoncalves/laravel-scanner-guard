@@ -234,8 +234,18 @@ class ScannerGuard
      */
     public function hasAgentColumn(string $column): bool
     {
-        return $this->agentColumns[$column] ??= $this->hasTable(ScannerGuardAgent::class)
-            && rescue(fn (): bool => Schema::hasColumn((new ScannerGuardAgent)->getTable(), $column), false, report: false);
+        return $this->hasColumn(ScannerGuardAgent::class, $column);
+    }
+
+    /**
+     * Whether the table of $model has $column (an optional migration ran), once per process.
+     *
+     * @param  class-string<Model>  $model
+     */
+    public function hasColumn(string $model, string $column): bool
+    {
+        return $this->agentColumns[$model.'.'.$column] ??= $this->hasTable($model)
+            && rescue(fn (): bool => Schema::hasColumn((new $model)->getTable(), $column), false, report: false);
     }
 
     /**

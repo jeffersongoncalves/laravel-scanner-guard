@@ -85,6 +85,8 @@ class RecordAgentSnapshotRequest extends FormRequest
             'services.*.bind' => ['nullable', 'ip'],
             'services.*.version' => $name,
             'services.*.manager' => ['nullable', 'string', 'max:50'],
+            // Agent 2.18.0+: bound to every address, but a firewall only lets these in ("ufw: 10.0.0.5").
+            'services.*.firewall' => ['nullable', 'string', 'max:255'],
 
             'systems' => ['present', 'array', 'max:1000'],
             'systems.*' => ['array'],

@@ -175,6 +175,7 @@ class Topology
                 'bind' => $s->bind,
                 'version' => $s->version,
                 'manager' => $s->manager,
+                'firewall' => $s->getAttribute('firewall'),
                 'exposed' => $s->isExposed(),
             ])->values()->all(),
             'systems' => $agent->systems->map(fn (ScannerGuardAgentSystem $s): array => [
