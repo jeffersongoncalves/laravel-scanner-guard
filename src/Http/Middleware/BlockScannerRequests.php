@@ -56,7 +56,7 @@ class BlockScannerRequests
 
         if ($userAgentMatch !== null) {
             if (config('scanner-guard.user_agent_blocklist.action', 'ban') === 'ban') {
-                $this->scannerGuard->ban($ip, ScannerGuardBan::REASON_USER_AGENT, $userAgentMatch, 1, $request->path());
+                $this->scannerGuard->ban($ip, ScannerGuardBan::REASON_USER_AGENT, $userAgentMatch, 1, $request->path(), $request->getHost());
             }
 
             return response('', $status);
@@ -68,7 +68,7 @@ class BlockScannerRequests
             $asn = app(GeoIpDriver::class)->resolve($ip)->asn;
 
             if ($this->scannerGuard->isAsnBlocked($asn)) {
-                $this->scannerGuard->ban($ip, ScannerGuardBan::REASON_ASN, (string) $asn, 1, $request->path());
+                $this->scannerGuard->ban($ip, ScannerGuardBan::REASON_ASN, (string) $asn, 1, $request->path(), $request->getHost());
 
                 return response('', $status);
             }
@@ -83,7 +83,7 @@ class BlockScannerRequests
         $hits = $this->scannerGuard->registerHit($ip);
 
         if ($hits >= (int) config('scanner-guard.ban_threshold', 3)) {
-            $this->scannerGuard->ban($ip, ScannerGuardBan::REASON_SCANNER_PATH, $matched, $hits, $request->path());
+            $this->scannerGuard->ban($ip, ScannerGuardBan::REASON_SCANNER_PATH, $matched, $hits, $request->path(), $request->getHost());
 
             return response('', $status);
         }
@@ -107,7 +107,7 @@ class BlockScannerRequests
         $hits = $this->scannerGuard->registerNotFoundHit($ip);
 
         if ($hits >= $threshold) {
-            $this->scannerGuard->ban($ip, ScannerGuardBan::REASON_NOT_FOUND_FLOOD, '404', $hits, $request->path());
+            $this->scannerGuard->ban($ip, ScannerGuardBan::REASON_NOT_FOUND_FLOOD, '404', $hits, $request->path(), $request->getHost());
         }
 
         return $response;
