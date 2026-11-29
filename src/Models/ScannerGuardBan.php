@@ -28,6 +28,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $path path (no query string) that triggered the ban, same condition; attacker-controlled, escape it
  * @property list<string>|null $evidence decrypted log lines a scanner-guard-agent banned on (its IP replaced by `<ip>`), same condition; attacker-controlled, escape it
  * @property string|null $host the site attacked (the request's host, or the host= of the evidence), with the add_host migration; attacker-controlled, escape it
+ * @property string|null $reputation malicious, suspicious or clean, from a reputation provider (add_reputation migration)
+ * @property array<string, mixed>|null $reputation_details provider, score, tags, country, ASN and owner, network
  * @property-read bool $is_active
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> active()
@@ -60,6 +62,8 @@ class ScannerGuardBan extends Model
         'path',
         'evidence',
         'host',
+        'reputation',
+        'reputation_details',
     ];
 
     /** Read $ban->ip and $ban->evidence explicitly; toArray()/toJson() must not leak them by accident. */
@@ -68,6 +72,7 @@ class ScannerGuardBan extends Model
     protected $casts = [
         'ip' => 'encrypted',
         'evidence' => 'encrypted:array',
+        'reputation_details' => 'array',
         'hit_count' => 'integer',
         'offense' => 'integer',
         'banned_at' => 'datetime',

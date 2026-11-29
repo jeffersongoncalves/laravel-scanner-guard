@@ -304,6 +304,46 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | IP reputation (jeffersongoncalves/laravel-ip-reputation)
+    |--------------------------------------------------------------------------
+    |
+    | Needs that package (and its API keys) and the add_reputation migration.
+    | Everything runs on the queue, after the ban, and respects each
+    | provider's quota: a full quota delays or skips a check, never a ban.
+    |
+    | - check: the reputation of every new ban, kept on the ban row.
+    | - report: bans of these reasons sent to AbuseIPDB (categories by reason).
+    |   The comment, public, is the reason and the path or rule: never personal data.
+    | - early_ban: an IP still under a fleet rule's threshold is checked once a
+    |   window; when the provider says malicious, it is banned at once (source fleet).
+    |
+    */
+    'reputation' => [
+        'driver' => env('SCANNER_GUARD_REPUTATION_DRIVER'), // null: laravel-ip-reputation's default
+        'queue' => env('SCANNER_GUARD_REPUTATION_QUEUE'),
+        'check' => (bool) env('SCANNER_GUARD_REPUTATION_CHECK', false),
+        'report' => [
+            'enabled' => (bool) env('SCANNER_GUARD_REPUTATION_REPORT', false),
+            // reason => AbuseIPDB categories (https://www.abuseipdb.com/categories)
+            'categories' => [
+                'scanner_path' => [21, 19],
+                'not_found_flood' => [19, 21],
+                'user_agent' => [19],
+                'web_attack' => [21],
+                'web_login' => [18, 21],
+                'bad_request' => [14, 21],
+                'ssh_bruteforce' => [18, 22],
+            ],
+        ],
+        'early_ban' => [
+            'enabled' => (bool) env('SCANNER_GUARD_REPUTATION_EARLY_BAN', false),
+            'rules' => null, // null: every rule of fleet.rules
+            'min_malicious' => 1, // how many of the provider's engines must say malicious
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | User-Agent Blocklist
     |--------------------------------------------------------------------------
     |

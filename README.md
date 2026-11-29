@@ -291,6 +291,32 @@ Once an IP reaches the threshold, the central app bans it (reason: the rule, sou
 evidence says how many lines each server saw) and every agent blocks it with its next pull. Ignored
 and already banned IPs aren't counted. The window starts at the first line seen.
 
+### IP reputation
+
+With [jeffersongoncalves/laravel-ip-reputation](https://github.com/jeffersongoncalves/laravel-ip-reputation)
+installed (and its API keys) and the `add_reputation_to_scanner_guard_bans_table` migration:
+
+```php
+'reputation' => [
+    'driver' => 'abuseipdb',  // null: laravel-ip-reputation's default
+    'check' => true,          // keep the provider's verdict (malicious, suspicious, clean) on every ban
+    'report' => ['enabled' => true],   // send bans to AbuseIPDB, categories by reason
+    'early_ban' => ['enabled' => true], // ban IPs still under a fleet threshold the provider knows as malicious
+],
+```
+
+- Everything runs on the queue (`reputation.queue`) after the ban and respects each provider's quota:
+  a full quota delays a check (the job comes back after the provider's `Retry-After`) or skips a report
+  or an early check; it never touches a ban. Results are cached by the package.
+- **check**: `reputation` and `reputation_details` (provider, score, tags such as tor/vpn, country,
+  ASN and owner, network) on the ban. `checkBanReputation($ban, fresh: true)` checks one now.
+- **report**: `reputation.report.categories` maps a reason to AbuseIPDB categories; reasons without
+  categories aren't reported. The comment is public: only the reason and the path or rule.
+- **early_ban**: a fleet rule (`fleet.rules`, or `early_ban.rules`) checks an IP under its threshold
+  once a window; when the provider says malicious (`min_malicious` engines), it is banned at once
+  (source `fleet`, matched value `reputation`). Without it, the fleet threshold still applies.
+- Only banned or counted IPs are sent to a provider, never every visitor: an IP is personal data.
+
 ### Which sites are attacked
 
 With the `add_host_to_scanner_guard_bans_table` migration, each ban keeps the site that was attacked
