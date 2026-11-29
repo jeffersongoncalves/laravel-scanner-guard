@@ -270,6 +270,27 @@ php artisan scanner-guard:whois 203.0.113.0/24 --limit=10
 period) and flags the ranges already in the blocklist. `whois` lists the banned IPs of a range with
 their owner, network name and country; it needs the `whois` binary on the server.
 
+### Fleet-wide thresholds
+
+Each agent counts its rules on its own server, so a scanner that spreads a line or two over many
+servers never trips any of them. Agents 2.20.0+ also send, with each heartbeat, how many lines each IP
+matched per rule; the central app adds them up across the fleet for the rules listed here:
+
+```php
+'fleet' => [
+    'rules' => [
+        'bad_request' => ['threshold' => 5, 'window' => 3600],    // 5 lines across the fleet in an hour
+        'web_attack' => ['threshold' => 5, 'window' => 3600],
+        'ssh_bruteforce' => ['threshold' => 10, 'window' => 3600],
+    ],
+    'ban' => [86400, 604800, 2592000], // per offense, the last one repeating
+],
+```
+
+Once an IP reaches the threshold, the central app bans it (reason: the rule, source `fleet`; the
+evidence says how many lines each server saw) and every agent blocks it with its next pull. Ignored
+and already banned IPs aren't counted. The window starts at the first line seen.
+
 ### Which sites are attacked
 
 With the `add_host_to_scanner_guard_bans_table` migration, each ban keeps the site that was attacked

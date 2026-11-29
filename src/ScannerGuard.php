@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace JeffersonGoncalves\ScannerGuard;
 
 use Carbon\CarbonInterface;
+use Carbon\CarbonInterval;
 use Carbon\CarbonPeriod;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\Repository;
@@ -1295,6 +1296,79 @@ class ScannerGuard
         $this->cache()->put($this->offensesKey($hash), $offense, now()->addDays($lookbackDays));
 
         return $offense;
+    }
+
+    /**
+     * Adds what one agent's rules matched per IP since its last heartbeat to
+     * the fleet's count, and bans an IP once the servers together reach the
+     * threshold of a rule in fleet.rules within its window: a scanner that
+     * spreads a few lines over many servers never trips any one of them.
+     * The ban (source "fleet") reaches every agent with the next pull; its
+     * evidence says how many lines each server saw. Returns the bans made.
+     *
+     * @param  array<array-key, mixed>  $hits  rule => [ip => lines]
+     */
+    public function recordFleetHits(string $source, array $hits): int
+    {
+        $rules = (array) config('scanner-guard.fleet.rules', []);
+        $bans = 0;
+
+        foreach ($hits as $rule => $ips) {
+            if (! is_string($rule) || ! is_array($rules[$rule] ?? null) || ! is_array($ips)) {
+                continue;
+            }
+            $threshold = max(1, (int) ($rules[$rule]['threshold'] ?? 5));
+            $window = max(60, (int) ($rules[$rule]['window'] ?? 3600));
+
+            foreach ($ips as $ip => $lines) {
+                $ip = $this->canonicalIp((string) $ip);
+                if (filter_var($ip, FILTER_VALIDATE_IP) === false || (int) $lines < 1 || $this->isIpIgnored($ip) || $this->isBanned($ip)) {
+                    continue;
+                }
+
+                // ponytail: a fixed window from the first line seen, not a sliding one.
+                $key = 'scanner-guard:fleet:'.$rule.':'.$this->hashIp($ip);
+                $this->cache()->add($key, 0, $window);
+                $total = (int) $this->cache()->increment($key, (int) $lines);
+                $servers = (array) $this->cache()->get($key.':servers', []);
+                $servers[$source] = (int) ($servers[$source] ?? 0) + (int) $lines;
+                $this->cache()->put($key.':servers', $servers, $window);
+
+                if ($total < $threshold) {
+                    continue;
+                }
+
+                $this->cache()->forget($key);
+                $this->cache()->forget($key.':servers');
+                $offense = $this->fleetOffense($ip, $rule);
+                $steps = array_values(array_filter(array_map('intval', (array) config('scanner-guard.fleet.ban', [86400, 604800, 2592000])), fn (int $s): bool => $s > 0)) ?: [86400];
+                arsort($servers);
+                $evidence = [Str::limit("{$total} lines across ".count($servers).' servers within '.CarbonInterval::seconds($window)->cascade()->forHumans(short: true).': '
+                    .implode(', ', array_map(fn (string $s, int $n): string => "{$s} {$n}", array_map('strval', array_keys($servers)), $servers)), 1000)];
+
+                if ($this->recordForwardedBan($ip, $rule, 'fleet', $total, now(), now()->addSeconds($steps[min($offense, count($steps)) - 1]), $offense, 'fleet', null, $evidence) !== null) {
+                    $bans++;
+                }
+            }
+        }
+
+        return $bans;
+    }
+
+    /**
+     * 1 + the fleet bans of this IP for this rule within escalation_lookback_days.
+     */
+    protected function fleetOffense(string $ip, string $rule): int
+    {
+        if ($this->driver() !== 'database') {
+            return 1;
+        }
+
+        return 1 + ScannerGuardBan::query()
+            ->where('ip_hash', $this->hashIp($ip))
+            ->where('reason', $rule)
+            ->where('banned_at', '>=', now()->subDays($this->escalationLookbackDays()))
+            ->count();
     }
 
     protected function banDuration(?int $offense): int
