@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.21.0 - 2026-11-29
+
+- Fleet-wide thresholds: agents 2.20.0+ send per-IP matches per rule with each heartbeat (`hits`). For a rule in `fleet.rules` (`threshold` lines within `window` seconds) the central app adds them up across servers and bans an IP once the fleet reaches it, with source `fleet` (evidence: lines per server) and durations from `fleet.ban` by offense. Catches scanners that spread a line or two over many servers. Off by default.
+
 ## 2.20.0 - 2026-11-29
 
 - `php artisan scanner-guard:backfill-hosts [--days=N] [--dry-run]`: fills in the site attacked (`host`) of the bans stored before the `add_host` migration, from the `host=` of the log lines kept with them (agent `web_attack`/`web_login` bans, `store_details` on). Bans without such lines stay without a host; a row that can't be decrypted is skipped.
@@ -146,6 +150,7 @@ $ban->evidence; // ['<ip> - [25/Nov/2026:22:19:53 -0300] "GET /.env.staging HTTP
 
 
 
+
 ```
 - Up to 20 lines of 1024 characters per ban; anything else is refused with `422`.
 - Hidden from `toArray()` / `toJson()`, like `ip`. The lines come from the attacker (query strings, User-Agents): escape them when displaying them.
@@ -183,6 +188,7 @@ A config published earlier has no line reading the new env. Add it to its `http`
 
 ```php
 'require_signed_response' => env('SCANNER_GUARD_HTTP_REQUIRE_SIGNED_RESPONSE', false),
+
 
 
 
@@ -275,6 +281,7 @@ php artisan migrate
 
 
 
+
 ```
 A config published earlier still defaults `purge_expired_after_days` to `0`: update that line, or set `SCANNER_GUARD_PURGE_EXPIRED_AFTER_DAYS`, to keep the history. After rotating `APP_KEY`, keep the old key in `APP_PREVIOUS_KEYS` to read stored IPs.
 
@@ -301,6 +308,7 @@ Publish and run the new migration on the central app:
 ```bash
 php artisan vendor:publish --tag="scanner-guard-migrations"
 php artisan migrate
+
 
 
 
@@ -489,6 +497,7 @@ php artisan migrate
 
 
 
+
 ```
 It is a no-op when `scanner_guard_blocklist` already exists, so apps that ran the one from `filament-scanner-guard` keep their rows. Rolling it back keeps the table for the same reason. Nothing else is required; without the migration the package keeps working from the config lists.
 
@@ -574,6 +583,7 @@ php artisan migrate
 
 
 
+
 ```
 ## 1.4.0 - 2026-10-28
 
@@ -625,6 +635,7 @@ Stats written by earlier releases are keyed by expiry day. Run once right after 
 
 ```bash
 php artisan scanner-guard:aggregate-and-prune --rebuild
+
 
 
 
