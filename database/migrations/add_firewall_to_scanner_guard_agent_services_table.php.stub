@@ -1,0 +1,24 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('scanner_guard_agent_services', function (Blueprint $table) {
+            // Bound to every address, but a firewall only lets these in ("ufw: 10.0.0.5"):
+            // not open to the internet. Null: none the agent could see.
+            $table->string('firewall')->nullable()->after('manager');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('scanner_guard_agent_services', function (Blueprint $table) {
+            $table->dropColumn('firewall');
+        });
+    }
+};

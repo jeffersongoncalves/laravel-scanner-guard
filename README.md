@@ -828,7 +828,9 @@ Run the `create_scanner_guard_finding_tables` migration and:
 The same JSON is served at `GET /scanner-guard/topology` behind `['web', 'auth']`
 (`inventory.topology.path` and `.middleware`; a null path registers no route). It describes your
 infrastructure: keep it authenticated. `exposed_services` counts binds on every address outside ports
-80/443; `severe_findings` the critical and high ones.
+80/443, but sshd and a service a firewall only opens to chosen addresses (agents 2.18.0+ read ufw,
+`firewall` on the service, with the `add_firewall_to_scanner_guard_agent_services_table` migration);
+`severe_findings` the critical and high ones.
 
 ## Configuration
 

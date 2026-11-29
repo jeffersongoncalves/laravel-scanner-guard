@@ -106,6 +106,7 @@ class NormalizeAgentSnapshot implements ShouldQueue
         )));
         $this->put(ScannerGuardAgentIp::class, $id, array_map(fn (string $ip): array => ['ip' => $ip], $ips));
 
+        $firewall = $scannerGuard->hasColumn(ScannerGuardAgentService::class, 'firewall');
         $this->put(ScannerGuardAgentService::class, $id, array_map(fn (array $s): array => [
             'name' => $s['name'],
             'protocol' => $s['protocol'] ?? 'tcp',
@@ -113,6 +114,7 @@ class NormalizeAgentSnapshot implements ShouldQueue
             'bind' => isset($s['bind']) ? $scannerGuard->canonicalIp($s['bind']) : null,
             'version' => $s['version'] ?? null,
             'manager' => $s['manager'] ?? null,
+            ...($firewall ? ['firewall' => $s['firewall'] ?? null] : []),
         ], (array) $data['services']));
 
         $this->put(ScannerGuardAgentSystem::class, $id, array_map(fn (array $s): array => [

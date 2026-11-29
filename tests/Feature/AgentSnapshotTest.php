@@ -71,6 +71,12 @@ it('keeps only validated keys in the stored snapshot', function () {
     expect($payload)->not->toContain('hunter2')->not->toContain('abc');
 });
 
+it('keeps what a firewall lets reach a service', function () {
+    postSnapshot(snapshot(['services' => [['name' => 'redis-server', 'port' => 6379, 'bind' => '0.0.0.0', 'firewall' => 'ufw: 10.166.121.41']]]))->assertStatus(202);
+
+    expect(ScannerGuardAgentSnapshot::query()->sole()->payload['services'][0]['firewall'])->toBe('ufw: 10.166.121.41');
+});
+
 it('rejects bad signatures, other sources secrets and replays', function () {
     postSnapshot(snapshot(), 'wrong')->assertForbidden();
     postSnapshot(snapshot(), timestamp: now()->subMinutes(10)->timestamp)->assertForbidden();
