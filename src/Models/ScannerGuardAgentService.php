@@ -42,13 +42,19 @@ class ScannerGuardAgentService extends Model
         return $this->belongsTo(ScannerGuardAgent::class, 'agent_id');
     }
 
+    /** Services meant to be reached from outside, on whatever port: how the server is administered. */
+    public const REACHABLE_SERVICES = ['sshd'];
+
     /**
-     * Listens on every address, on a port other than the web ones.
+     * Listens on every address, on a port other than the web ones, and isn't
+     * sshd (on 22 or any other port): as for the agent's findings, it is
+     * meant to be reached, and the agent's ssh rule guards it.
      */
     public function isExposed(): bool
     {
         return in_array($this->bind, ['0.0.0.0', '::'], true)
             && $this->port !== null
-            && ! in_array($this->port, self::WEB_PORTS, true);
+            && ! in_array($this->port, self::WEB_PORTS, true)
+            && ! in_array($this->name, self::REACHABLE_SERVICES, true);
     }
 }

@@ -22,6 +22,7 @@ function fleet(): void
             ['name' => 'nginx', 'port' => 80, 'bind' => '::'],
             ['name' => 'php-fpm8.3', 'port' => 9000, 'bind' => '0.0.0.0'],
             ['name' => 'redis-server', 'port' => 6379, 'bind' => '127.0.0.1'],
+            ['name' => 'sshd', 'port' => 2222, 'bind' => '0.0.0.0'], // meant to be reached
         ],
         'systems' => [
             ['domain' => 'shop.test', 'root' => '/home/forge/shop.test/public', 'stack' => 'laravel (php8.3)'],
@@ -63,7 +64,7 @@ it('builds the fleet map', function () {
         ->and($nodes['app-01']['status'])->toBe('online')
         ->and($nodes['app-01']['metrics']['disk_pct'])->toBe(40)
         ->and($nodes['app-01']['worst_severity'])->toBe('high')
-        ->and($nodes['app-01']['services'])->toHaveCount(4)
+        ->and($nodes['app-01']['services'])->toHaveCount(5)
         ->and(collect($nodes['app-01']['services'])->where('exposed', true)->pluck('name')->all())->toBe(['php-fpm8.3'])
         ->and($nodes['app-01']['systems'])->toHaveCount(2)
         ->and($nodes['db-01']['worst_severity'])->toBe('critical')
