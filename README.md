@@ -270,6 +270,19 @@ php artisan scanner-guard:whois 203.0.113.0/24 --limit=10
 period) and flags the ranges already in the blocklist. `whois` lists the banned IPs of a range with
 their owner, network name and country; it needs the `whois` binary on the server.
 
+### Which sites are attacked
+
+With the `add_host_to_scanner_guard_bans_table` migration, each ban keeps the site that was attacked
+(`host`): the request's host for a ban of this app's middleware or of a satellite app, the most
+frequent `host=` of the log lines for a scanner-guard-agent ban (the `nginx-init` log format writes
+it). It isn't personal data, so it is kept whatever `store_details` says; an agent ban needs
+evidence lines with `host=`, the ones of the `web_attack` and `web_login` rules have it.
+
+```php
+app(\JeffersonGoncalves\ScannerGuard\ScannerGuard::class)->bansByHost(days: 30, limit: 20);
+// ['shop.example.com' => 41, 'blog.example.com' => 12, ...]
+```
+
 ### Unbanning
 
 ```php

@@ -27,6 +27,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $ip decrypted IP, null unless scanner-guard.store_details was on at ban time
  * @property string|null $path path (no query string) that triggered the ban, same condition; attacker-controlled, escape it
  * @property list<string>|null $evidence decrypted log lines a scanner-guard-agent banned on (its IP replaced by `<ip>`), same condition; attacker-controlled, escape it
+ * @property string|null $host the site attacked (the request's host, or the host= of the evidence), with the add_host migration; attacker-controlled, escape it
  * @property-read bool $is_active
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static> active()
@@ -58,6 +59,7 @@ class ScannerGuardBan extends Model
         'ip',
         'path',
         'evidence',
+        'host',
     ];
 
     /** Read $ban->ip and $ban->evidence explicitly; toArray()/toJson() must not leak them by accident. */

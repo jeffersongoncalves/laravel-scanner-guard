@@ -47,6 +47,8 @@ class RecordForwardedBanController
             // scanner-guard-agent: the log lines that tripped the rule (it sends 20 x 512 bytes at most).
             'evidence' => ['nullable', 'array', 'list', 'max:20'],
             'evidence.*' => ['string', 'max:1024'],
+            // A satellite app: the site of the request it banned on.
+            'host' => ['nullable', 'string', 'max:255'],
         ])->validate();
 
         // A signature is only ever accepted once inside its tolerance window
@@ -65,6 +67,7 @@ class RecordForwardedBanController
             $data['source'] ?? null,
             $data['path'] ?? null,
             $data['evidence'] ?? null,
+            $data['host'] ?? null,
         );
 
         return response()->noContent(201);

@@ -1069,7 +1069,7 @@ class ScannerGuard
      * @return ScannerGuardBan|null the audit row, or null when the driver isn't "database", the IP is
      *                              ignored or another request of the same burst already banned it
      */
-    public function ban(string $ip, string $reason, string $matchedValue, int $hitCount, ?string $path = null): ?ScannerGuardBan
+    public function ban(string $ip, string $reason, string $matchedValue, int $hitCount, ?string $path = null, ?string $host = null): ?ScannerGuardBan
     {
         if ($this->isIpIgnored($ip)) {
             return null;
@@ -1081,10 +1081,10 @@ class ScannerGuard
             return null;
         }
 
-        return $this->releaseClaimOnFailure($claim, fn (): ?ScannerGuardBan => $this->applyBan($ip, $reason, $matchedValue, $hitCount, $this->cleanPath($path)));
+        return $this->releaseClaimOnFailure($claim, fn (): ?ScannerGuardBan => $this->applyBan($ip, $reason, $matchedValue, $hitCount, $this->cleanPath($path), $this->cleanHost($host)));
     }
 
-    protected function applyBan(string $ip, string $reason, string $matchedValue, int $hitCount, ?string $path): ?ScannerGuardBan
+    protected function applyBan(string $ip, string $reason, string $matchedValue, int $hitCount, ?string $path, ?string $host = null): ?ScannerGuardBan
     {
         $bannedAt = now();
         $offense = $this->nextOffense($this->hashIp($ip), $reason);
@@ -1092,7 +1092,7 @@ class ScannerGuard
 
         // Resolved before any cache write, so a bad driver fails without a half-applied ban.
         $persist = match ($this->driver()) {
-            'database' => fn (): ScannerGuardBan => $this->storeBan($ip, $reason, $matchedValue, $hitCount, $bannedAt, $expiresAt, $offense, path: $path),
+            'database' => fn (): ScannerGuardBan => $this->storeBan($ip, $reason, $matchedValue, $hitCount, $bannedAt, $expiresAt, $offense, path: $path, host: $host),
             // The satellite decides the escalation; the central app stores its offense as-is.
             'http' => fn () => $this->forwardBan([
                 'ip' => $ip,
@@ -1104,7 +1104,7 @@ class ScannerGuard
                 'expires_at' => $expiresAt->toIso8601String(),
                 'offense' => $offense,
                 'source' => $this->source(),
-            ]),
+            ] + ($host !== null ? ['host' => $host] : [])),
             'cache' => fn () => null,
             default => throw new InvalidArgumentException("Unsupported scanner-guard driver [{$this->driver()}]."),
         };
@@ -1140,7 +1140,7 @@ class ScannerGuard
      *
      * @param  list<string>|null  $evidence  log lines a scanner-guard-agent banned on, stored with store_details
      */
-    public function recordForwardedBan(string $ip, string $reason, string $matchedValue, int $hitCount, CarbonInterface $bannedAt, CarbonInterface $expiresAt, ?int $offense = null, ?string $source = null, ?string $path = null, ?array $evidence = null): ?ScannerGuardBan
+    public function recordForwardedBan(string $ip, string $reason, string $matchedValue, int $hitCount, CarbonInterface $bannedAt, CarbonInterface $expiresAt, ?int $offense = null, ?string $source = null, ?string $path = null, ?array $evidence = null, ?string $host = null): ?ScannerGuardBan
     {
         if ($this->isIpIgnored($ip)) {
             return null;
@@ -1153,7 +1153,67 @@ class ScannerGuard
             return null;
         }
 
-        return $this->releaseClaimOnFailure($claim, fn (): ScannerGuardBan => $this->storeBan($ip, $reason, $matchedValue, $hitCount, $bannedAt, $expiresAt, $offense, $source, $this->cleanPath($path), $evidence));
+        return $this->releaseClaimOnFailure($claim, fn (): ScannerGuardBan => $this->storeBan($ip, $reason, $matchedValue, $hitCount, $bannedAt, $expiresAt, $offense, $source, $this->cleanPath($path), $evidence, $this->cleanHost($host)));
+    }
+
+    /**
+     * A host as stored: lower-cased, without a port or trailing dot, a DNS
+     * name or an IP only, at most 255 characters. Null for anything else.
+     */
+    public function cleanHost(?string $host): ?string
+    {
+        $host = strtolower(trim((string) $host));
+        $host = rtrim((string) preg_replace('/:\d+$/', '', $host), '.');
+
+        return preg_match('/^(?:[a-z0-9_](?:[a-z0-9_-]{0,62}\.)*[a-z0-9_-]{1,63}|\[[0-9a-f:.]+\])$/', $host) === 1 && strlen($host) <= 255 && $host !== '_'
+            ? $host
+            : null;
+    }
+
+    /**
+     * The site the log lines of a scanner-guard-agent ban were about: the
+     * most frequent host= among them (the scanner_guard log format of
+     * nginx-init). Null when none says.
+     *
+     * @param  list<string>|null  $evidence
+     */
+    public function hostFromEvidence(?array $evidence): ?string
+    {
+        $counts = [];
+        foreach ($evidence ?? [] as $line) {
+            if (preg_match('/(?:^|\s)host=(\S+)/', (string) $line, $m) === 1 && ($host = $this->cleanHost($m[1])) !== null) {
+                $counts[$host] = ($counts[$host] ?? 0) + 1;
+            }
+        }
+        arsort($counts);
+
+        return array_key_first($counts);
+    }
+
+    /**
+     * Bans per site attacked over the last $days days (the add_host
+     * migration), most first: the request's host, or the one of the agent's
+     * log lines.
+     *
+     * @return array<string, int>
+     */
+    public function bansByHost(int $days = 30, int $limit = 20): array
+    {
+        if (! $this->hasColumn(ScannerGuardBan::class, 'host')) {
+            return [];
+        }
+
+        return ScannerGuardBan::query()
+            ->whereNotNull('host')
+            ->where('banned_at', '>=', now()->subDays($days))
+            ->selectRaw('host, count(*) as bans')
+            ->groupBy('host')
+            ->orderByDesc('bans')
+            ->orderBy('host')
+            ->limit($limit)
+            ->pluck('bans', 'host')
+            ->map(fn ($n): int => (int) $n)
+            ->all();
     }
 
     /**
@@ -1411,9 +1471,11 @@ class ScannerGuard
     /**
      * @param  list<string>|null  $evidence
      */
-    protected function storeBan(string $ip, string $reason, string $matchedValue, int $hitCount, CarbonInterface $bannedAt, CarbonInterface $expiresAt, ?int $offense = null, ?string $source = null, ?string $path = null, ?array $evidence = null): ScannerGuardBan
+    protected function storeBan(string $ip, string $reason, string $matchedValue, int $hitCount, CarbonInterface $bannedAt, CarbonInterface $expiresAt, ?int $offense = null, ?string $source = null, ?string $path = null, ?array $evidence = null, ?string $host = null): ScannerGuardBan
     {
         $details = (bool) config('scanner-guard.store_details', false);
+        // The site attacked isn't personal data: kept whatever store_details says.
+        $host = $this->hasColumn(ScannerGuardBan::class, 'host') ? ($host ?? $this->hostFromEvidence($evidence)) : null;
 
         // offense/source/ip/path/evidence only when set, so apps that never ran the matching add_* migrations keep working.
         $attributes = array_filter([
@@ -1429,6 +1491,7 @@ class ScannerGuard
             'path' => $details ? $path : null,
             // Agents may be upgraded before the central app runs the migration: never let it cost the ban.
             'evidence' => $details && $evidence && $this->hasEvidenceColumn() ? $evidence : null,
+            'host' => $host,
         ], fn ($value) => $value !== null);
 
         $ban = $this->withBanLock($attributes['ip_hash'], function () use ($attributes, $ip, $expiresAt): ScannerGuardBan {
