@@ -21,8 +21,12 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use JeffersonGoncalves\IpReputation\IpReputation;
+use JeffersonGoncalves\IpReputation\Reputation;
 use JeffersonGoncalves\ScannerGuard\Contracts\DenylistSink;
 use JeffersonGoncalves\ScannerGuard\Events\AgentEventRecorded;
+use JeffersonGoncalves\ScannerGuard\Jobs\CheckBanReputation;
+use JeffersonGoncalves\ScannerGuard\Jobs\CheckFleetReputation;
 use JeffersonGoncalves\ScannerGuard\Jobs\SyncDenylist;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgent;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDiagnosis;
@@ -1335,24 +1339,105 @@ class ScannerGuard
                 $this->cache()->put($key.':servers', $servers, $window);
 
                 if ($total < $threshold) {
+                    $this->checkReputationEarly($rule, $ip, $total, $window);
+
                     continue;
                 }
 
                 $this->cache()->forget($key);
                 $this->cache()->forget($key.':servers');
-                $offense = $this->fleetOffense($ip, $rule);
-                $steps = array_values(array_filter(array_map('intval', (array) config('scanner-guard.fleet.ban', [86400, 604800, 2592000])), fn (int $s): bool => $s > 0)) ?: [86400];
                 arsort($servers);
                 $evidence = [Str::limit("{$total} lines across ".count($servers).' servers within '.CarbonInterval::seconds($window)->cascade()->forHumans(short: true).': '
                     .implode(', ', array_map(fn (string $s, int $n): string => "{$s} {$n}", array_map('strval', array_keys($servers)), $servers)), 1000)];
 
-                if ($this->recordForwardedBan($ip, $rule, 'fleet', $total, now(), now()->addSeconds($steps[min($offense, count($steps)) - 1]), $offense, 'fleet', null, $evidence) !== null) {
+                if ($this->banFleet($ip, $rule, $total, $evidence) !== null) {
                     $bans++;
                 }
             }
         }
 
         return $bans;
+    }
+
+    /**
+     * A fleet ban: reason the rule, source "fleet", durations from fleet.ban
+     * by offense. Null when the IP is ignored or the same ban just landed.
+     *
+     * @param  list<string>  $evidence
+     */
+    public function banFleet(string $ip, string $rule, int $hits, array $evidence, string $matchedValue = 'fleet'): ?ScannerGuardBan
+    {
+        $offense = $this->fleetOffense($ip, $rule);
+        $steps = array_values(array_filter(array_map('intval', (array) config('scanner-guard.fleet.ban', [86400, 604800, 2592000])), fn (int $s): bool => $s > 0)) ?: [86400];
+
+        return $this->recordForwardedBan($ip, $rule, $matchedValue, max(1, $hits), now(), now()->addSeconds($steps[min($offense, count($steps)) - 1]), $offense, 'fleet', null, $evidence);
+    }
+
+    /**
+     * reputation.early_ban: an IP under a fleet rule's threshold is checked
+     * once a window, on the queue (CheckFleetReputation).
+     */
+    protected function checkReputationEarly(string $rule, string $ip, int $hits, int $window): void
+    {
+        if (! config('scanner-guard.reputation.early_ban.enabled') || ! $this->reputationAvailable()) {
+            return;
+        }
+
+        $rules = config('scanner-guard.reputation.early_ban.rules') ?? array_keys((array) config('scanner-guard.fleet.rules', []));
+        if (! in_array($rule, (array) $rules, true) || ! $this->cache()->add('scanner-guard:fleet-reputation:'.$rule.':'.$this->hashIp($ip), true, $window)) {
+            return;
+        }
+
+        CheckFleetReputation::dispatch($rule, $ip, $hits)->onQueue(config('scanner-guard.reputation.queue'));
+    }
+
+    /**
+     * jeffersongoncalves/laravel-ip-reputation installed and the
+     * add_reputation migration ran.
+     */
+    public function reputationAvailable(): bool
+    {
+        return class_exists(IpReputation::class) && $this->hasColumn(ScannerGuardBan::class, 'reputation');
+    }
+
+    /**
+     * Checks a ban's IP now and keeps the answer on the row (the panel's
+     * "check reputation"). Null when the package or the migration is missing,
+     * or the raw IP can't be recovered. A full quota throws QuotaExceeded,
+     * a private IP InvalidArgumentException.
+     */
+    public function checkBanReputation(ScannerGuardBan $ban, bool $fresh = false): ?Reputation
+    {
+        $ip = $this->reputationAvailable() ? $this->rawIpForBan($ban) : null;
+
+        if ($ip === null) {
+            return null;
+        }
+
+        $reputation = app(IpReputation::class)->check($ip, $fresh, config('scanner-guard.reputation.driver'));
+        $ban->update(['reputation' => $reputation->verdict(), 'reputation_details' => $this->reputationSummary($reputation)]);
+
+        return $reputation;
+    }
+
+    /**
+     * What a ban row keeps of a provider's answer.
+     *
+     * @return array{provider: string, malicious: int, suspicious: int, score: int|null, country: string|null, asn: int|null, as_owner: string|null, network: string|null, tags: list<string>}
+     */
+    public function reputationSummary(Reputation $reputation): array
+    {
+        return [
+            'provider' => $reputation->provider,
+            'malicious' => $reputation->malicious,
+            'suspicious' => $reputation->suspicious,
+            'score' => $reputation->score,
+            'country' => $reputation->country,
+            'asn' => $reputation->asn,
+            'as_owner' => $reputation->asOwner,
+            'network' => $reputation->network,
+            'tags' => array_slice($reputation->tags, 0, 20),
+        ];
     }
 
     /**
@@ -1578,6 +1663,11 @@ class ScannerGuard
         });
 
         $this->recordDailyStats($ban);
+
+        // reputation.check / report: on the queue, after the ban, never in its way.
+        if ((config('scanner-guard.reputation.check') || config('scanner-guard.reputation.report.enabled')) && $this->reputationAvailable()) {
+            CheckBanReputation::dispatch($ban->id, $ip)->onQueue(config('scanner-guard.reputation.queue'));
+        }
 
         if (config('scanner-guard.sync_on_ban', true)) {
             $this->queueSync();

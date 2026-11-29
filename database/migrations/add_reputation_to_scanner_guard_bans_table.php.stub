@@ -1,0 +1,26 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table(config('scanner-guard.table', 'scanner_guard_bans'), function (Blueprint $table) {
+            // What a reputation provider says about the banned IP (scanner-guard.reputation):
+            // malicious, suspicious or clean, and a summary (provider, score, tags, network).
+            $table->string('reputation', 12)->nullable()->index();
+            $table->json('reputation_details')->nullable();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table(config('scanner-guard.table', 'scanner_guard_bans'), function (Blueprint $table) {
+            $table->dropIndex(['reputation']);
+            $table->dropColumn(['reputation', 'reputation_details']);
+        });
+    }
+};
