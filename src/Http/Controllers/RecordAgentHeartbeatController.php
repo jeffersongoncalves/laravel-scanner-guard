@@ -39,6 +39,11 @@ class RecordAgentHeartbeatController
             'addresses.*' => ['ip'],
             // Why the last update asked of it failed (agent 2.14.0+).
             'update_error' => ['nullable', 'string', 'max:2000'],
+            // Matching lines per rule and IP since the last heartbeat (agent 2.20.0+),
+            // for the fleet-wide thresholds: {"bad_request": {"203.0.113.9": 2}}.
+            'hits' => ['nullable', 'array', 'max:100'],
+            'hits.*' => ['array', 'max:5000'],
+            'hits.*.*' => ['integer', 'min:1', 'max:1000000'],
         ])->validate();
 
         abort_unless($scannerGuard->cache()->add("scanner-guard:nonce:{$signature}", true, $tolerance * 2), 409);
@@ -50,6 +55,7 @@ class RecordAgentHeartbeatController
             }
         }
         $scannerGuard->recordAgentMatches($data['source'], $matches);
+        $scannerGuard->recordFleetHits($data['source'], (array) ($data['hits'] ?? []));
 
         // Older agents don't send the host keys: leave those columns alone, so
         // they also keep working before the add_host migration runs.

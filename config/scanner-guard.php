@@ -285,6 +285,25 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Fleet-wide thresholds (central app)
+    |--------------------------------------------------------------------------
+    |
+    | Agents 2.20.0+ send, with each heartbeat, how many lines each IP matched
+    | per rule. A rule listed here also bans on the sum across every server:
+    | `threshold` lines within `window` seconds, whatever each server counted
+    | on its own. Catches scanners that spread a few lines over many servers.
+    | The ban (source "fleet") reaches every agent with the next pull; `ban`
+    | are its durations in seconds, one per offense, the last one repeating.
+    | E.g. 'rules' => ['bad_request' => ['threshold' => 5, 'window' => 3600]].
+    |
+    */
+    'fleet' => [
+        'rules' => [],
+        'ban' => [86400, 604800, 2592000],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | User-Agent Blocklist
     |--------------------------------------------------------------------------
     |
