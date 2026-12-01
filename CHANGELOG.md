@@ -2,16 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.23.0 - 2026-12-01
+
+### Added
+
+- Inventory changes audit trail: new `scanner_guard_agent_inventory_changes` table records services (versions), sites (stack) and site aliases added, removed or changed between snapshots. The first inventory of a server is the baseline.
+- Site aliases: `scanner_guard_agent_systems.aliases` stores the other names of a site (nginx `server_name`, Apache `ServerAlias`), sent by scanner-guard-agent 2.21.0+. Shown in the topology.
+
+### Upgrade
+
+Publish and run the two new migrations:
+
+```
+php artisan vendor:publish --tag=scanner-guard-migrations
+php artisan migrate
+
+```
 ## 2.22.0 - 2026-11-29
 
 ### Added
 
 - IP reputation (optional, needs `jeffersongoncalves/laravel-ip-reputation`), under `scanner-guard.reputation`:
+  
   - **check**: a queued job looks up every new ban and keeps the verdict (malicious/suspicious/clean) and a summary (provider, score, tags, country, network owner) on the ban. New migration `add_reputation_to_scanner_guard_bans_table`.
   - **report**: bans are reported to AbuseIPDB with categories per reason (`reputation.report.categories`); reasons without categories are not reported.
   - **early ban**: an IP under a fleet threshold is checked once per window; when the provider says malicious the central bans it right away (source `fleet`, matched value `reputation`).
   
 - Provider quota is respected: a full quota delays the check and skips report/early checks; a ban is never delayed or undone by it.
+  
 
 ### Upgrade
 
@@ -167,6 +185,7 @@ $ban->evidence; // ['<ip> - [25/Nov/2026:22:19:53 -0300] "GET /.env.staging HTTP
 
 
 
+
 ```
 - Up to 20 lines of 1024 characters per ban; anything else is refused with `422`.
 - Hidden from `toArray()` / `toJson()`, like `ip`. The lines come from the attacker (query strings, User-Agents): escape them when displaying them.
@@ -204,6 +223,7 @@ A config published earlier has no line reading the new env. Add it to its `http`
 
 ```php
 'require_signed_response' => env('SCANNER_GUARD_HTTP_REQUIRE_SIGNED_RESPONSE', false),
+
 
 
 
@@ -300,6 +320,7 @@ php artisan migrate
 
 
 
+
 ```
 A config published earlier still defaults `purge_expired_after_days` to `0`: update that line, or set `SCANNER_GUARD_PURGE_EXPIRED_AFTER_DAYS`, to keep the history. After rotating `APP_KEY`, keep the old key in `APP_PREVIOUS_KEYS` to read stored IPs.
 
@@ -326,6 +347,7 @@ Publish and run the new migration on the central app:
 ```bash
 php artisan vendor:publish --tag="scanner-guard-migrations"
 php artisan migrate
+
 
 
 
@@ -518,6 +540,7 @@ php artisan migrate
 
 
 
+
 ```
 It is a no-op when `scanner_guard_blocklist` already exists, so apps that ran the one from `filament-scanner-guard` keep their rows. Rolling it back keeps the table for the same reason. Nothing else is required; without the migration the package keeps working from the config lists.
 
@@ -605,6 +628,7 @@ php artisan migrate
 
 
 
+
 ```
 ## 1.4.0 - 2026-10-28
 
@@ -656,6 +680,7 @@ Stats written by earlier releases are keyed by expiry day. Run once right after 
 
 ```bash
 php artisan scanner-guard:aggregate-and-prune --rebuild
+
 
 
 
