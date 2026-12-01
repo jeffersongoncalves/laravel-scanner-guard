@@ -1,0 +1,24 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('scanner_guard_agent_systems', function (Blueprint $table) {
+            // The site's other names (www.shop.test, *.shop.test). Null: an agent
+            // that doesn't send them; [] one whose site has none.
+            $table->json('aliases')->nullable()->after('stack');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('scanner_guard_agent_systems', function (Blueprint $table) {
+            $table->dropColumn('aliases');
+        });
+    }
+};

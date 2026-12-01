@@ -1,0 +1,32 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        // When each service (and its version) or site (and its stack) of a server
+        // showed up, changed or went away. Kept for good, unlike the raw
+        // snapshots: the audit trail of the fleet.
+        Schema::create('scanner_guard_agent_inventory_changes', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('agent_id')->constrained('scanner_guard_agents')->cascadeOnDelete();
+            $table->string('kind', 10); // service | site | alias
+            $table->string('name', 255); // the service, the site's domain or the alias
+            $table->string('old_value', 255)->nullable(); // null: it wasn't there
+            $table->string('new_value', 255)->nullable(); // null: it's gone
+            $table->dateTime('changed_at');
+
+            $table->index(['agent_id', 'changed_at']);
+            $table->index(['kind', 'name']);
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('scanner_guard_agent_inventory_changes');
+    }
+};

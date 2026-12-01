@@ -182,6 +182,8 @@ class Topology
                 'domain' => $s->domain,
                 'root' => $s->root,
                 'stack' => $s->stack,
+                // Its other names, from agents that send them (add_aliases migration).
+                'aliases' => (array) $s->getAttribute('aliases'),
             ])->values()->all(),
             'worst_severity' => $worst === null ? null : ScannerGuardAgentFinding::SEVERITIES[$worst],
         ];
