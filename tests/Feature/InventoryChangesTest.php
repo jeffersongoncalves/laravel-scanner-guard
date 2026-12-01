@@ -18,9 +18,10 @@ function site(?string $domain, string $stack): array
 /** @return list<array{string, string, string|null, string|null, string}> */
 function changes(): array
 {
-    return ScannerGuardAgent::query()->sole()->inventoryChanges()->orderBy('kind')->orderBy('name')->get()
+    // Sorted in PHP: the database collation orders '*' differently (pgsql).
+    return ScannerGuardAgent::query()->sole()->inventoryChanges()->get()
         ->map(fn (ScannerGuardAgentInventoryChange $c): array => [$c->kind, $c->name, $c->old_value, $c->new_value, $c->changed_at->toDateTimeString()])
-        ->all();
+        ->sort()->values()->all();
 }
 
 it('keeps an audit trail of the services and sites of a server', function () {
