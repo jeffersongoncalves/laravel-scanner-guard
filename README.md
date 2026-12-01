@@ -893,6 +893,27 @@ Run the `create_scanner_guard_finding_tables` migration and:
   when of `inventory.alerts.severities` (critical and high). Not the findings a server had when it
   started reporting. A failed post is reported, never thrown.
 
+###### Inventory changes (audit trail)
+
+Run the `create_scanner_guard_agent_inventory_changes_table` migration and every snapshot is compared
+with the server's previous inventory: each service and site (vhost) that showed up, changed or went
+away is logged in `ScannerGuardAgentInventoryChange` (`$agent->inventoryChanges()`), kept for good,
+unlike the raw snapshots.
+
+| `kind` | `name` | `old_value` / `new_value` |
+|---|---|---|
+| `service` | the service (`nginx`) | its distinct versions on any port, sorted and joined (`7.4.33, 8.3.14`) |
+| `site` | the vhost's domain | its stack (`laravel (php8.3)`) |
+
+`null` means it wasn't there (`old_value`) or is gone (`new_value`); `''` that it is there without a
+version or stack. A server's first inventory is the baseline, not a change; workers (no domain) are
+left out.
+
+```php
+// When did nginx change on web-01?
+$agent->inventoryChanges()->where('kind', 'service')->where('name', 'nginx')->latest('changed_at')->get();
+```
+
 The same JSON is served at `GET /scanner-guard/topology` behind `['web', 'auth']`
 (`inventory.topology.path` and `.middleware`; a null path registers no route). It describes your
 infrastructure: keep it authenticated. `exposed_services` counts binds on every address outside ports

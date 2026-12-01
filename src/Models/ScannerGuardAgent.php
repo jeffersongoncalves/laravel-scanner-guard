@@ -128,6 +128,12 @@ class ScannerGuardAgent extends Model
         return $this->hasMany(ScannerGuardAgentService::class, 'agent_id');
     }
 
+    /** @return HasMany<ScannerGuardAgentInventoryChange, $this> */
+    public function inventoryChanges(): HasMany
+    {
+        return $this->hasMany(ScannerGuardAgentInventoryChange::class, 'agent_id');
+    }
+
     /** @return HasMany<ScannerGuardAgentSystem, $this> */
     public function systems(): HasMany
     {

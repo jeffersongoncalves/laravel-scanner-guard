@@ -16,6 +16,7 @@ use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgent;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDependency;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFinding;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFindingHistory;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentInventoryChange;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentIp;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentService;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentSnapshot;
@@ -89,6 +90,8 @@ class NormalizeAgentSnapshot implements ShouldQueue
         $data = $snapshot->payload;
         $host = (array) $data['host'];
         $id = $agent->id;
+        // The first inventory is the baseline, not a change.
+        $hadInventory = $agent->inventory_at !== null;
 
         $agent->update([
             'hostname' => $host['hostname'],
@@ -105,6 +108,10 @@ class NormalizeAgentSnapshot implements ShouldQueue
             (array) $host['ips'],
         )));
         $this->put(ScannerGuardAgentIp::class, $id, array_map(fn (string $ip): array => ['ip' => $ip], $ips));
+
+        if ($hadInventory && $scannerGuard->hasTable(ScannerGuardAgentInventoryChange::class)) {
+            $this->recordChanges($id, (array) $data['services'], (array) $data['systems'], $snapshot->collected_at);
+        }
 
         $firewall = $scannerGuard->hasColumn(ScannerGuardAgentService::class, 'firewall');
         $this->put(ScannerGuardAgentService::class, $id, array_map(fn (array $s): array => [
@@ -200,6 +207,78 @@ class NormalizeAgentSnapshot implements ShouldQueue
             ScannerGuardAgentFindingHistory::query()->where('agent_id', $agent->id)->open()
                 ->whereIn('key', $gone)->update(['closed_at' => $at]);
         }
+    }
+
+    /**
+     * Compares the services and sites of the snapshot with the ones the server
+     * had (its rows, before put() replaces them) and logs each one that showed
+     * up, changed (a service's version, a site's stack) or went away.
+     *
+     * @param  list<array<string, mixed>>  $services
+     * @param  list<array<string, mixed>>  $systems
+     */
+    protected function recordChanges(int $agentId, array $services, array $systems, Carbon $at): void
+    {
+        $rows = (fn ($model, array $columns) => $model::query()->where('agent_id', $agentId)->toBase()->get($columns)->map(fn ($r): array => (array) $r)->all());
+
+        // ponytail: workers (no domain) left out, nothing stable names them
+        $compare = [
+            ScannerGuardAgentInventoryChange::SERVICE => [
+                static::valuesByName($rows(ScannerGuardAgentService::class, ['name', 'version']), 'name', 'version'),
+                static::valuesByName($services, 'name', 'version'),
+            ],
+            ScannerGuardAgentInventoryChange::SITE => [
+                static::valuesByName($rows(ScannerGuardAgentSystem::class, ['domain', 'stack']), 'domain', 'stack'),
+                static::valuesByName($systems, 'domain', 'stack'),
+            ],
+        ];
+
+        $changes = [];
+        foreach ($compare as $kind => [$before, $after]) {
+            foreach (array_unique([...array_keys($before), ...array_keys($after)]) as $name) {
+                $from = $before[$name] ?? null;
+                $to = $after[$name] ?? null;
+
+                if ($from !== $to) {
+                    $changes[] = ['agent_id' => $agentId, 'kind' => $kind, 'name' => (string) $name, 'old_value' => $from, 'new_value' => $to, 'changed_at' => $at->format('Y-m-d H:i:s')];
+                }
+            }
+        }
+
+        foreach (array_chunk($changes, self::CHUNK) as $chunk) {
+            ScannerGuardAgentInventoryChange::query()->insert($chunk);
+        }
+    }
+
+    /**
+     * Each name with its distinct values, sorted and joined (nginx on 80 and
+     * 443 is one service). '' when it reports none: still there, so a null
+     * keeps meaning "not on the server". Rows without a name are skipped.
+     *
+     * @param  array<array-key, array<string, mixed>>  $rows
+     * @return array<string, string>
+     */
+    protected static function valuesByName(array $rows, string $nameKey, string $valueKey): array
+    {
+        $values = [];
+        foreach ($rows as $row) {
+            if (blank($row[$nameKey] ?? null)) {
+                continue;
+            }
+
+            $name = Str::limit((string) $row[$nameKey], 255, '');
+            $values[$name] ??= [];
+            if (filled($row[$valueKey] ?? null)) {
+                $values[$name][] = (string) $row[$valueKey];
+            }
+        }
+
+        return array_map(function (array $list): string {
+            $list = array_values(array_unique($list));
+            sort($list);
+
+            return Str::limit(implode(', ', $list), 255, '');
+        }, $values);
     }
 
     /**
