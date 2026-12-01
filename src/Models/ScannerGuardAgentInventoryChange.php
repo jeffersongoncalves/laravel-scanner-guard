@@ -12,12 +12,13 @@ use Illuminate\Support\Carbon;
  * A service or site of a server that showed up, changed or went away between
  * two snapshots. For a service, old_value/new_value are the distinct versions it reports
  * (on any port), sorted and joined by ", "; for a site (a web server vhost),
- * its stack. '' when present but unknown.
+ * its stack; for an alias (www.shop.test), the site's domain. '' when present
+ * but unknown.
  *
  * @property int $id
  * @property int $agent_id
- * @property string $kind service | site
- * @property string $name the service name, or the site's domain
+ * @property string $kind service | site | alias
+ * @property string $name the service, the site's domain or the alias
  * @property string|null $old_value null: it wasn't there
  * @property string|null $new_value null: it's gone
  * @property Carbon $changed_at the snapshot it was seen in
@@ -28,6 +29,8 @@ class ScannerGuardAgentInventoryChange extends Model
     public const SERVICE = 'service';
 
     public const SITE = 'site';
+
+    public const ALIAS = 'alias';
 
     public $timestamps = false;
 

@@ -77,6 +77,18 @@ it('keeps what a firewall lets reach a service', function () {
     expect(ScannerGuardAgentSnapshot::query()->sole()->payload['services'][0]['firewall'])->toBe('ufw: 10.166.121.41');
 });
 
+it('keeps the aliases of a site, null included', function () {
+    postSnapshot(snapshot(['systems' => [
+        ['domain' => 'shop.test', 'root' => '/srv/shop', 'stack' => 'laravel', 'aliases' => ['www.shop.test', '*.shop.test']],
+        ['domain' => 'api.shop.test', 'root' => '', 'stack' => 'proxy', 'aliases' => null],
+    ]]))->assertStatus(202);
+
+    $systems = ScannerGuardAgentSnapshot::query()->sole()->payload['systems'];
+    expect($systems[0]['aliases'])->toBe(['www.shop.test', '*.shop.test'])
+        ->and($systems[1])->toHaveKey('aliases')
+        ->and($systems[1]['aliases'])->toBeNull();
+});
+
 it('rejects bad signatures, other sources secrets and replays', function () {
     postSnapshot(snapshot(), 'wrong')->assertForbidden();
     postSnapshot(snapshot(), timestamp: now()->subMinutes(10)->timestamp)->assertForbidden();

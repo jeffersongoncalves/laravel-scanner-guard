@@ -93,6 +93,9 @@ class RecordAgentSnapshotRequest extends FormRequest
             'systems.*.domain' => ['nullable', 'string', 'max:255'],
             'systems.*.root' => ['nullable', 'string', 'max:500'],
             'systems.*.stack' => $name,
+            // Newer agents: the site's other names (www.shop.test, *.shop.test), null when none.
+            'systems.*.aliases' => ['nullable', 'array', 'max:100'],
+            'systems.*.aliases.*' => ['string', 'max:255'],
 
             'dependencies' => ['present', 'array', 'max:5000'],
             'dependencies.*' => ['array'],

@@ -109,8 +109,10 @@ class NormalizeAgentSnapshot implements ShouldQueue
         )));
         $this->put(ScannerGuardAgentIp::class, $id, array_map(fn (string $ip): array => ['ip' => $ip], $ips));
 
+        $aliases = $scannerGuard->hasColumn(ScannerGuardAgentSystem::class, 'aliases');
+
         if ($hadInventory && $scannerGuard->hasTable(ScannerGuardAgentInventoryChange::class)) {
-            $this->recordChanges($id, (array) $data['services'], (array) $data['systems'], $snapshot->collected_at);
+            $this->recordChanges($id, (array) $data['services'], (array) $data['systems'], $snapshot->collected_at, $aliases);
         }
 
         $firewall = $scannerGuard->hasColumn(ScannerGuardAgentService::class, 'firewall');
@@ -128,6 +130,8 @@ class NormalizeAgentSnapshot implements ShouldQueue
             'domain' => $s['domain'] ?? null,
             'root' => $s['root'] ?? null,
             'stack' => $s['stack'] ?? null,
+            // null: an agent that doesn't send them; [] a site without any.
+            ...($aliases ? ['aliases' => array_key_exists('aliases', $s) ? json_encode(array_values((array) $s['aliases'])) : null] : []),
         ], (array) $data['systems']));
 
         // target_agent_id is filled by resolveTargets(), right after.
@@ -212,14 +216,16 @@ class NormalizeAgentSnapshot implements ShouldQueue
     /**
      * Compares the services and sites of the snapshot with the ones the server
      * had (its rows, before put() replaces them) and logs each one that showed
-     * up, changed (a service's version, a site's stack) or went away.
+     * up, changed (a service's version, a site's stack, the site an alias
+     * points to) or went away.
      *
      * @param  list<array<string, mixed>>  $services
      * @param  list<array<string, mixed>>  $systems
      */
-    protected function recordChanges(int $agentId, array $services, array $systems, Carbon $at): void
+    protected function recordChanges(int $agentId, array $services, array $systems, Carbon $at, bool $aliases): void
     {
         $rows = (fn ($model, array $columns) => $model::query()->where('agent_id', $agentId)->toBase()->get($columns)->map(fn ($r): array => (array) $r)->all());
+        $sites = $rows(ScannerGuardAgentSystem::class, ['domain', 'stack', ...($aliases ? ['aliases'] : [])]);
 
         // ponytail: workers (no domain) left out, nothing stable names them
         $compare = [
@@ -228,10 +234,22 @@ class NormalizeAgentSnapshot implements ShouldQueue
                 static::valuesByName($services, 'name', 'version'),
             ],
             ScannerGuardAgentInventoryChange::SITE => [
-                static::valuesByName($rows(ScannerGuardAgentSystem::class, ['domain', 'stack']), 'domain', 'stack'),
+                static::valuesByName($sites, 'domain', 'stack'),
                 static::valuesByName($systems, 'domain', 'stack'),
             ],
         ];
+
+        // Only between two snapshots that both carry them: the first one from an
+        // updated agent is the baseline, not every name of the server showing up.
+        $carried = fn (array $list, callable $has): bool => collect($list)->contains(fn (array $s): bool => filled($s['domain'] ?? null) && $has($s));
+        if ($aliases
+            && $carried($sites, fn (array $s): bool => $s['aliases'] !== null)
+            && $carried($systems, fn (array $s): bool => array_key_exists('aliases', $s))) {
+            $compare[ScannerGuardAgentInventoryChange::ALIAS] = [
+                static::valuesByName(static::aliasRows($sites, decode: true), 'alias', 'domain'),
+                static::valuesByName(static::aliasRows($systems), 'alias', 'domain'),
+            ];
+        }
 
         $changes = [];
         foreach ($compare as $kind => [$before, $after]) {
@@ -248,6 +266,25 @@ class NormalizeAgentSnapshot implements ShouldQueue
         foreach (array_chunk($changes, self::CHUNK) as $chunk) {
             ScannerGuardAgentInventoryChange::query()->insert($chunk);
         }
+    }
+
+    /**
+     * One row per alias of a site: the alias and the site's domain.
+     *
+     * @param  array<array-key, array<string, mixed>>  $sites
+     * @return list<array{alias: string, domain: string}>
+     */
+    protected static function aliasRows(array $sites, bool $decode = false): array
+    {
+        $out = [];
+        foreach ($sites as $s) {
+            $list = $decode && is_string($s['aliases'] ?? null) ? json_decode($s['aliases'], true) : ($s['aliases'] ?? null);
+            foreach (filled($s['domain'] ?? null) && is_array($list) ? $list : [] as $alias) {
+                $out[] = ['alias' => (string) $alias, 'domain' => (string) $s['domain']];
+            }
+        }
+
+        return $out;
     }
 
     /**

@@ -14,7 +14,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $agent_id
  * @property string|null $domain null for a worker
  * @property string|null $root
- * @property string|null $stack
+ * @property string|null $stack laravel (php8.3), proxy, redirect, horizon...
+ * @property list<string>|null $aliases its other names (add_aliases migration); null when the agent doesn't send them
  * @property-read ScannerGuardAgent $agent
  */
 class ScannerGuardAgentSystem extends Model
@@ -23,7 +24,12 @@ class ScannerGuardAgentSystem extends Model
 
     protected $table = 'scanner_guard_agent_systems';
 
-    protected $fillable = ['agent_id', 'domain', 'root', 'stack'];
+    protected $fillable = ['agent_id', 'domain', 'root', 'stack', 'aliases'];
+
+    protected function casts(): array
+    {
+        return ['aliases' => 'array'];
+    }
 
     /** @return BelongsTo<ScannerGuardAgent, $this> */
     public function agent(): BelongsTo

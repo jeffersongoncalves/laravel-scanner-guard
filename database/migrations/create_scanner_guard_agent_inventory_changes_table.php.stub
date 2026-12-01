@@ -14,8 +14,8 @@ return new class extends Migration
         Schema::create('scanner_guard_agent_inventory_changes', function (Blueprint $table) {
             $table->id();
             $table->foreignId('agent_id')->constrained('scanner_guard_agents')->cascadeOnDelete();
-            $table->string('kind', 10); // service | site
-            $table->string('name', 255); // the service name, or the site's domain
+            $table->string('kind', 10); // service | site | alias
+            $table->string('name', 255); // the service, the site's domain or the alias
             $table->string('old_value', 255)->nullable(); // null: it wasn't there
             $table->string('new_value', 255)->nullable(); // null: it's gone
             $table->dateTime('changed_at');

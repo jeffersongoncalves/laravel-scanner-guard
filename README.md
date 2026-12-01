@@ -903,11 +903,17 @@ unlike the raw snapshots.
 | `kind` | `name` | `old_value` / `new_value` |
 |---|---|---|
 | `service` | the service (`nginx`) | its distinct versions on any port, sorted and joined (`7.4.33, 8.3.14`) |
-| `site` | the vhost's domain | its stack (`laravel (php8.3)`) |
+| `site` | the vhost's domain | its stack (`laravel (php8.3)`, `proxy`, `redirect`) |
+| `alias` | another name of a site (`www.shop.test`, `*.shop.test`) | the site's domain |
 
 `null` means it wasn't there (`old_value`) or is gone (`new_value`); `''` that it is there without a
 version or stack. A server's first inventory is the baseline, not a change; workers (no domain) are
 left out.
+
+Aliases come from agents that send them (every `server_name` / `ServerAlias` of a site, and nginx
+proxies and redirects of a domain of their own as sites), stored in `ScannerGuardAgentSystem::$aliases`
+with the `add_aliases_to_scanner_guard_agent_systems_table` migration. They are compared only between
+two snapshots that both carry them, so updating the agent logs no alias as new.
 
 ```php
 // When did nginx change on web-01?

@@ -55,6 +55,26 @@ it('keeps an audit trail of the services and sites of a server', function () {
     ]);
 });
 
+it('logs the aliases of the sites, from the second snapshot that carries them', function () {
+    // An older agent, then the updated one: its names are the baseline, not news.
+    normalize('web-01', ['systems' => [site('shop.test', 'laravel (php8.3)')]], '2026-11-01 10:00:00');
+    normalize('web-01', ['systems' => [site('shop.test', 'laravel (php8.3)') + ['aliases' => ['www.shop.test', 'old.shop.test']], site(null, 'horizon') + ['aliases' => null]]], '2026-11-01 10:05:00');
+    expect(ScannerGuardAgentInventoryChange::query()->count())->toBe(0)
+        ->and(ScannerGuardAgent::query()->sole()->systems()->whereNotNull('domain')->sole()->aliases)->toBe(['www.shop.test', 'old.shop.test']);
+
+    // old.shop.test dropped, api.shop.test a proxy of its own with no alias.
+    normalize('web-01', ['systems' => [
+        site('shop.test', 'laravel (php8.3)') + ['aliases' => ['www.shop.test', '*.shop.test']],
+        ['domain' => 'api.shop.test', 'root' => null, 'stack' => 'proxy', 'aliases' => null],
+    ]], '2026-11-01 10:10:00');
+
+    expect(changes())->toBe([
+        ['alias', '*.shop.test', null, 'shop.test', '2026-11-01 10:10:00'],
+        ['alias', 'old.shop.test', 'shop.test', null, '2026-11-01 10:10:00'],
+        ['site', 'api.shop.test', null, 'proxy', '2026-11-01 10:10:00'],
+    ]);
+});
+
 it('joins the versions of a service running several at once', function () {
     normalize('app-01', ['services' => [service('php-fpm', '8.3.14', 9000)]], '2026-11-01 10:00:00');
     normalize('app-01', ['services' => [service('php-fpm', '8.3.14', 9000), service('php-fpm', '7.4.33', 9001)]], '2026-11-01 10:05:00');
