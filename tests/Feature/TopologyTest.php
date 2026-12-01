@@ -26,7 +26,7 @@ function fleet(): void
             ['name' => 'memcached', 'port' => 11211, 'bind' => '0.0.0.0', 'firewall' => 'ufw: 10.0.0.30'], // ufw opens it to one IP
         ],
         'systems' => [
-            ['domain' => 'shop.test', 'root' => '/home/forge/shop.test/public', 'stack' => 'laravel (php8.3)'],
+            ['domain' => 'shop.test', 'root' => '/home/forge/shop.test/public', 'stack' => 'laravel (php8.3)', 'aliases' => ['www.shop.test']],
             ['domain' => 'blog.test', 'root' => '/home/forge/blog.test/public', 'stack' => 'laravel (php8.3)'],
         ],
         'dependencies' => [
@@ -69,6 +69,7 @@ it('builds the fleet map', function () {
         ->and(collect($nodes['app-01']['services'])->firstWhere('name', 'memcached')['firewall'])->toBe('ufw: 10.0.0.30')
         ->and(collect($nodes['app-01']['services'])->where('exposed', true)->pluck('name')->all())->toBe(['php-fpm8.3'])
         ->and($nodes['app-01']['systems'])->toHaveCount(2)
+        ->and(collect($nodes['app-01']['systems'])->pluck('aliases', 'domain')->all())->toBe(['shop.test' => ['www.shop.test'], 'blog.test' => []])
         ->and($nodes['db-01']['worst_severity'])->toBe('critical')
         ->and($nodes['external:203.0.113.9'])->toMatchArray(['type' => 'external', 'ip' => '203.0.113.9', 'role' => 'external', 'services' => []]);
 
