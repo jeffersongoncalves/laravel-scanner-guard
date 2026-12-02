@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.24.0 - 2026-12-02
+
+### Docker containers
+
+- New `scanner_guard_agent_containers` table (publish + run the `create_scanner_guard_agent_containers_table` migration) and `ScannerGuardAgent::containers()`.
+- Snapshots accept an optional `containers` list (agent 2.23.0+): name, image, version, state, status, ports, compose project. A snapshot without the key keeps the stored containers.
+- Containers that show up, change image/version or go away are recorded in the inventory changes (kind `container`).
+- `ScannerGuardAgentContainer::publishesOnEveryAddress()` flags ports docker publishes on 0.0.0.0 / [::] (they bypass ufw).
+
+PR #82
+
 ## 2.23.0 - 2026-12-01
 
 ### Added
@@ -16,6 +27,7 @@ Publish and run the two new migrations:
 ```
 php artisan vendor:publish --tag=scanner-guard-migrations
 php artisan migrate
+
 
 ```
 ## 2.22.0 - 2026-11-29
@@ -186,6 +198,7 @@ $ban->evidence; // ['<ip> - [25/Nov/2026:22:19:53 -0300] "GET /.env.staging HTTP
 
 
 
+
 ```
 - Up to 20 lines of 1024 characters per ban; anything else is refused with `422`.
 - Hidden from `toArray()` / `toJson()`, like `ip`. The lines come from the attacker (query strings, User-Agents): escape them when displaying them.
@@ -223,6 +236,7 @@ A config published earlier has no line reading the new env. Add it to its `http`
 
 ```php
 'require_signed_response' => env('SCANNER_GUARD_HTTP_REQUIRE_SIGNED_RESPONSE', false),
+
 
 
 
@@ -321,6 +335,7 @@ php artisan migrate
 
 
 
+
 ```
 A config published earlier still defaults `purge_expired_after_days` to `0`: update that line, or set `SCANNER_GUARD_PURGE_EXPIRED_AFTER_DAYS`, to keep the history. After rotating `APP_KEY`, keep the old key in `APP_PREVIOUS_KEYS` to read stored IPs.
 
@@ -347,6 +362,7 @@ Publish and run the new migration on the central app:
 ```bash
 php artisan vendor:publish --tag="scanner-guard-migrations"
 php artisan migrate
+
 
 
 
@@ -541,6 +557,7 @@ php artisan migrate
 
 
 
+
 ```
 It is a no-op when `scanner_guard_blocklist` already exists, so apps that ran the one from `filament-scanner-guard` keep their rows. Rolling it back keeps the table for the same reason. Nothing else is required; without the migration the package keeps working from the config lists.
 
@@ -629,6 +646,7 @@ php artisan migrate
 
 
 
+
 ```
 ## 1.4.0 - 2026-10-28
 
@@ -680,6 +698,7 @@ Stats written by earlier releases are keyed by expiry day. Run once right after 
 
 ```bash
 php artisan scanner-guard:aggregate-and-prune --rebuild
+
 
 
 
