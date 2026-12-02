@@ -1,0 +1,32 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        // The Docker containers of a server, running or not, from its latest
+        // snapshot (agent 2.23.0+): replaced whole with each one.
+        Schema::create('scanner_guard_agent_containers', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('agent_id')->constrained('scanner_guard_agents')->cascadeOnDelete();
+            $table->string('name', 255);
+            $table->string('image', 255)->nullable(); // without the tag: chatwoot/chatwoot
+            $table->string('version', 100)->nullable(); // the tag, or the image's version label
+            $table->string('state', 30)->nullable(); // running, exited, restarting...
+            $table->string('status', 100)->nullable(); // "Up 3 days"
+            $table->string('ports', 500)->nullable(); // "0.0.0.0:3000->3000/tcp"
+            $table->string('project', 100)->nullable(); // docker compose project
+
+            $table->index('agent_id');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('scanner_guard_agent_containers');
+    }
+};

@@ -905,6 +905,7 @@ unlike the raw snapshots.
 | `service` | the service (`nginx`) | its distinct versions on any port, sorted and joined (`7.4.33, 8.3.14`) |
 | `site` | the vhost's domain | its stack (`laravel (php8.3)`, `proxy`, `redirect`) |
 | `alias` | another name of a site (`www.shop.test`, `*.shop.test`) | the site's domain |
+| `container` | a Docker container (`chatwoot-rails-1`) | its image and version (`chatwoot/chatwoot v3.13.0`) |
 
 `null` means it wasn't there (`old_value`) or is gone (`new_value`); `''` that it is there without a
 version or stack. A server's first inventory is the baseline, not a change; workers (no domain) are
@@ -914,6 +915,17 @@ Aliases come from agents that send them (every `server_name` / `ServerAlias` of 
 proxies and redirects of a domain of their own as sites), stored in `ScannerGuardAgentSystem::$aliases`
 with the `add_aliases_to_scanner_guard_agent_systems_table` migration. They are compared only between
 two snapshots that both carry them, so updating the agent logs no alias as new.
+
+###### Docker containers
+
+Agent 2.23.0+ sends every Docker container of the server, running or not. Run the
+`create_scanner_guard_agent_containers_table` migration and they are kept in
+`ScannerGuardAgentContainer` (`$agent->containers()`), replaced whole with each snapshot: name,
+image, version (the tag, or the image's `org.opencontainers.image.version` label when the tag is
+`latest`), state, status (`Up 3 days`), published ports and compose project.
+`publishesOnEveryAddress()` tells a port published on `0.0.0.0` / `[::]`. An older agent sends no
+containers and leaves the rows as they are; like aliases, containers are compared for the audit trail
+only between two snapshots that both carry them.
 
 ```php
 // When did nginx change on web-01?

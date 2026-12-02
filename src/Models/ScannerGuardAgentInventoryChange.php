@@ -17,8 +17,8 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property int $agent_id
- * @property string $kind service | site | alias
- * @property string $name the service, the site's domain or the alias
+ * @property string $kind service | site | alias | container
+ * @property string $name the service, the site's domain, the alias or the container
  * @property string|null $old_value null: it wasn't there
  * @property string|null $new_value null: it's gone
  * @property Carbon $changed_at the snapshot it was seen in
@@ -31,6 +31,9 @@ class ScannerGuardAgentInventoryChange extends Model
     public const SITE = 'site';
 
     public const ALIAS = 'alias';
+
+    /** A Docker container (agent 2.23.0+): its image and version, "chatwoot/chatwoot v3.13.0". */
+    public const CONTAINER = 'container';
 
     public $timestamps = false;
 
