@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use JeffersonGoncalves\ScannerGuard\Events\AgentFindingOpened;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgent;
+use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentContainer;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentDependency;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFinding;
 use JeffersonGoncalves\ScannerGuard\Models\ScannerGuardAgentFindingHistory;
@@ -92,6 +93,7 @@ class NormalizeAgentSnapshot implements ShouldQueue
         $id = $agent->id;
         // The first inventory is the baseline, not a change.
         $hadInventory = $agent->inventory_at !== null;
+        $previousAt = $agent->inventory_at;
 
         $agent->update([
             'hostname' => $host['hostname'],
@@ -110,9 +112,17 @@ class NormalizeAgentSnapshot implements ShouldQueue
         $this->put(ScannerGuardAgentIp::class, $id, array_map(fn (string $ip): array => ['ip' => $ip], $ips));
 
         $aliases = $scannerGuard->hasColumn(ScannerGuardAgentSystem::class, 'aliases');
+        // Agent 2.23.0+ sends them, [] without docker; an older one leaves the key out and keeps its rows as they are.
+        $containers = array_key_exists('containers', $data) && $scannerGuard->hasTable(ScannerGuardAgentContainer::class)
+            ? (array) $data['containers'] : null;
 
         if ($hadInventory && $scannerGuard->hasTable(ScannerGuardAgentInventoryChange::class)) {
-            $this->recordChanges($id, (array) $data['services'], (array) $data['systems'], $snapshot->collected_at, $aliases);
+            // Only between two snapshots that both carry them: the first from an
+            // updated agent is the baseline, not every container showing up.
+            $compareContainers = $containers !== null && array_key_exists('containers', (array) ScannerGuardAgentSnapshot::query()
+                ->where('agent_id', $id)->where('collected_at', $previousAt)->first()?->payload);
+
+            $this->recordChanges($id, (array) $data['services'], (array) $data['systems'], $snapshot->collected_at, $aliases, $compareContainers ? $containers : null);
         }
 
         $firewall = $scannerGuard->hasColumn(ScannerGuardAgentService::class, 'firewall');
@@ -133,6 +143,18 @@ class NormalizeAgentSnapshot implements ShouldQueue
             // null: an agent that doesn't send them; [] a site without any.
             ...($aliases ? ['aliases' => array_key_exists('aliases', $s) ? json_encode(array_values((array) $s['aliases'])) : null] : []),
         ], (array) $data['systems']));
+
+        if ($containers !== null) {
+            $this->put(ScannerGuardAgentContainer::class, $id, array_map(fn (array $c): array => [
+                'name' => $c['name'],
+                'image' => $c['image'] ?? null,
+                'version' => $c['version'] ?? null,
+                'state' => $c['state'] ?? null,
+                'status' => $c['status'] ?? null,
+                'ports' => $c['ports'] ?? null,
+                'project' => $c['project'] ?? null,
+            ], $containers));
+        }
 
         // target_agent_id is filled by resolveTargets(), right after.
         $this->put(ScannerGuardAgentDependency::class, $id, array_map(fn (array $d): array => [
@@ -217,12 +239,13 @@ class NormalizeAgentSnapshot implements ShouldQueue
      * Compares the services and sites of the snapshot with the ones the server
      * had (its rows, before put() replaces them) and logs each one that showed
      * up, changed (a service's version, a site's stack, the site an alias
-     * points to) or went away.
+     * points to, a container's image and version) or went away.
      *
      * @param  list<array<string, mixed>>  $services
      * @param  list<array<string, mixed>>  $systems
+     * @param  list<array<string, mixed>>|null  $containers  null: not compared (an older agent, or the baseline)
      */
-    protected function recordChanges(int $agentId, array $services, array $systems, Carbon $at, bool $aliases): void
+    protected function recordChanges(int $agentId, array $services, array $systems, Carbon $at, bool $aliases, ?array $containers = null): void
     {
         $rows = (fn ($model, array $columns) => $model::query()->where('agent_id', $agentId)->toBase()->get($columns)->map(fn ($r): array => (array) $r)->all());
         $sites = $rows(ScannerGuardAgentSystem::class, ['domain', 'stack', ...($aliases ? ['aliases'] : [])]);
@@ -248,6 +271,18 @@ class NormalizeAgentSnapshot implements ShouldQueue
             $compare[ScannerGuardAgentInventoryChange::ALIAS] = [
                 static::valuesByName(static::aliasRows($sites, decode: true), 'alias', 'domain'),
                 static::valuesByName(static::aliasRows($systems), 'alias', 'domain'),
+            ];
+        }
+
+        if ($containers !== null) {
+            // "chatwoot/chatwoot v3.13.0": a new image or a new version is a change.
+            $imageVersion = fn (array $list): array => array_map(fn (array $c): array => [
+                'name' => $c['name'] ?? null,
+                'image' => trim(($c['image'] ?? '').' '.($c['version'] ?? '')),
+            ], $list);
+            $compare[ScannerGuardAgentInventoryChange::CONTAINER] = [
+                static::valuesByName($imageVersion($rows(ScannerGuardAgentContainer::class, ['name', 'image', 'version'])), 'name', 'image'),
+                static::valuesByName($imageVersion($containers), 'name', 'image'),
             ];
         }
 
@@ -321,7 +356,7 @@ class NormalizeAgentSnapshot implements ShouldQueue
     /**
      * Replaces all of one agent's rows of a model.
      *
-     * @param  class-string<ScannerGuardAgentIp|ScannerGuardAgentService|ScannerGuardAgentSystem|ScannerGuardAgentDependency|ScannerGuardAgentFinding>  $model
+     * @param  class-string<ScannerGuardAgentIp|ScannerGuardAgentService|ScannerGuardAgentSystem|ScannerGuardAgentContainer|ScannerGuardAgentDependency|ScannerGuardAgentFinding>  $model
      * @param  list<array<string, mixed>>  $rows
      */
     protected function put(string $model, int $agentId, array $rows): void

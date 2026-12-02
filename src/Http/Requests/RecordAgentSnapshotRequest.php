@@ -97,6 +97,17 @@ class RecordAgentSnapshotRequest extends FormRequest
             'systems.*.aliases' => ['nullable', 'array', 'max:100'],
             'systems.*.aliases.*' => ['string', 'max:255'],
 
+            // Agent 2.23.0+: always sent ([] without docker); older agents leave it out.
+            'containers' => ['sometimes', 'array', 'max:500'],
+            'containers.*' => ['array'],
+            'containers.*.name' => ['required', 'string', 'max:255'],
+            'containers.*.image' => ['nullable', 'string', 'max:255'],
+            'containers.*.version' => $name,
+            'containers.*.state' => ['nullable', 'string', 'max:30'],
+            'containers.*.status' => $name,
+            'containers.*.ports' => ['nullable', 'string', 'max:500'],
+            'containers.*.project' => $name,
+
             'dependencies' => ['present', 'array', 'max:5000'],
             'dependencies.*' => ['array'],
             'dependencies.*.from' => ['required', 'string', 'max:255'],
