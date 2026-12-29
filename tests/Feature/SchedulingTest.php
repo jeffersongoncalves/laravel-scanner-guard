@@ -16,6 +16,10 @@ it('self-schedules aggregate-and-prune daily by default', function () {
     expect($event)->not->toBeNull();
 });
 
+it('does not build the scheduler while booting', function () {
+    expect(app()->resolved(Schedule::class))->toBeFalse();
+});
+
 it('schedules sync-denylist every minute only when sinks are configured', function () {
     $syncEvent = fn () => collect(app(Schedule::class)->events())->first(
         fn ($event) => str_contains($event->command ?? '', 'scanner-guard:sync-denylist')

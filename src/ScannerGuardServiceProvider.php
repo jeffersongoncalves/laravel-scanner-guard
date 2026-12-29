@@ -100,9 +100,9 @@ class ScannerGuardServiceProvider extends PackageServiceProvider
             }
         }
 
-        $this->app->booted(function (): void {
-            $schedule = $this->app->make(Schedule::class);
-
+        // Only once something resolves the scheduler: building it here would
+        // cost every web request, which never uses it.
+        $this->app->booted(fn () => $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
             // Pulls also re-sync the satellite's sinks.
             if (config('scanner-guard.driver', 'database') === 'http' && config('scanner-guard.http.pull', false)) {
                 $schedule->command(PullDenylistCommand::class)->everyMinute()->withoutOverlapping();
@@ -123,6 +123,6 @@ class ScannerGuardServiceProvider extends PackageServiceProvider
             if (config('scanner-guard.auto_prune', true)) {
                 $schedule->command(AggregateAndPruneCommand::class)->daily();
             }
-        });
+        }));
     }
 }
