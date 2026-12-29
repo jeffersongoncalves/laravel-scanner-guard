@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.24.1 - 2026-12-29
+
+### What's Changed
+
+- perf: the package's scheduled commands are now registered only when the scheduler is used, so web requests no longer build it on boot. No upgrade steps.
+
+**Full Changelog**: https://github.com/jeffersongoncalves/laravel-scanner-guard/compare/2.24.0...2.24.1
+
 ## 2.24.0 - 2026-12-02
 
 ### Docker containers
@@ -9,7 +17,7 @@ All notable changes to this project will be documented in this file.
 - New `scanner_guard_agent_containers` table (publish + run the `create_scanner_guard_agent_containers_table` migration) and `ScannerGuardAgent::containers()`.
 - Snapshots accept an optional `containers` list (agent 2.23.0+): name, image, version, state, status, ports, compose project. A snapshot without the key keeps the stored containers.
 - Containers that show up, change image/version or go away are recorded in the inventory changes (kind `container`).
-- `ScannerGuardAgentContainer::publishesOnEveryAddress()` flags ports docker publishes on 0.0.0.0 / [::] (they bypass ufw).
+- `ScannerGuardAgentContainer::publishesOnEveryAddress()` flags ports docker publishes on 0.0.0.0 / \[::\] (they bypass ufw).
 
 PR #82
 
@@ -494,7 +502,7 @@ Duplicate rows already stored before this release are not collapsed. They age ou
 
 ### source: claude-code
 
-tags: [scratchpad]
+tags: \[scratchpad\]
 project: laravel-scanner-guard
 title: release-1.7.0
 created: 2026-11-02T19:29:54+00:00
@@ -760,4 +768,4 @@ Initial release.
 - `scanner-guard:export-denylist` command to generate an nginx `deny <ip>;` denylist file for edge-level blocking.
 - Deliberately responds 404 (not 403) by default so a banned scanner can't distinguish "banned" from "route doesn't exist".
 
-## [Unreleased]
+## \[Unreleased\]
